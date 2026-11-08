@@ -246,7 +246,8 @@ _validate_source() {
         "$root/gup_4ndr0pac.sh" \
         "$root/gup_gap_scan.sh" \
         "$root/gup_semantic_test.sh" \
-        "$root/gup_runtime_test.py"; do
+        "$root/gup_runtime_test.py" \
+        "$root/rollback_plan.py"; do
         if [[ ! -f "$required" || -L "$required" ]]; then
             log_error "Required payload missing: $required"
             missing=1

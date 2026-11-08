@@ -176,5 +176,44 @@ exit "${PACMAN_RC:-0}"''')
         self.assertEqual(p.returncode,0)
         self.assertIn('Updates: 0',p.stdout)
 
+class RollbackContracts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('rollback',ROOT/'rollback_plan.py')
+        cls.module=importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.module)
+
+    def test_exact_versions_not_filename_order(self):
+        m=self.module
+        history=m.events(['[date] [ALPM] upgraded example (1.9-1 -> 1.10-1)'])
+        plan=m.make_plan(history,[0],{'example':'1.10-1'},['z-cache','a-cache'],
+                         lambda p:('example','1.9-1' if p=='z-cache' else '1.8-1'))
+        self.assertEqual(plan['install'],['z-cache'])
+        self.assertEqual(plan['remove'],[])
+
+    def test_missing_cache_blocks_entire_mixed_plan(self):
+        m=self.module
+        history=m.events(['[date] [ALPM] installed newpkg (1-1)',
+                          '[date] [ALPM] removed oldpkg (2-1)'])
+        with self.assertRaisesRegex(ValueError,'Required cached versions missing'):
+            m.make_plan(history,[0,1],{'newpkg':'1-1'},[],lambda p:None)
+
+    def test_skipped_later_events_and_changed_state_are_rejected(self):
+        m=self.module
+        history=m.events(['[date] [ALPM] upgraded pkg (1 -> 2)',
+                          '[date] [ALPM] upgraded pkg (2 -> 3)'])
+        with self.assertRaisesRegex(ValueError,'every subsequent'):
+            m.desired_states(history,[0],{'pkg':'3'})
+        with self.assertRaisesRegex(ValueError,'installed state differs'):
+            m.desired_states(history,[0,1],{'pkg':'4'})
+        self.assertEqual(m.desired_states(history,[0,1],{'pkg':'3'}),{'pkg':'1'})
+
+    def test_installed_removed_downgraded_and_reinstalled_events(self):
+        m=self.module
+        history=m.events(['[d] [ALPM] installed a (1)', '[d] [ALPM] removed b (2)',
+                          '[d] [ALPM] downgraded c (4 -> 3)', '[d] [ALPM] reinstalled d (5)'])
+        self.assertEqual(m.desired_states(history,[0,1,2,3],{'a':'1','c':'3','d':'5'}),
+                         {'a':None,'b':'2','c':'4','d':'5'})
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
