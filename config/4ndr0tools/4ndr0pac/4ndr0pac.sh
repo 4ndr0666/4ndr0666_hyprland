@@ -2,7 +2,7 @@
 # Author: 4ndr0666
 # v1.6.0 — audited & hardened (see AUDIT.md): 't' now selects Topgrade
 # (dependency tree OF is 'tree'/'7'), 'flag=' forwarding actually works,
-# db.lck is only removed when stale, /var/log purge is confirmed and
+# db.lck is preserved, /var/log purge is confirmed and
 # preserves pacman.log, fzf/paccache guarded, pamac flags translated,
 # new read-only 's' System Analyze directive.
 set -Eeuo pipefail
@@ -1371,7 +1371,7 @@ func_analyze() {
 func_help() {
 	4ndr0pac_tty_clean
 	cat <<'HELPEOF' | less -R
-4ndr0pac - MANUAL (v1.6.0)
+4ndr0pac - MANUAL (v1.6.2)
 
 CORE COMMANDS:
   1/u Update        - Full system sync (Native + AUR + Flatpak + Snap).
@@ -1385,7 +1385,7 @@ CORE COMMANDS:
   9/e Edit          - Full system + Wayland/Hyprland configuration manager.
   s   Analyze       - READ-ONLY health report: updates, orphans, disks, failed units.
   b   Roll Back     - Reverse installs/upgrades/removals from pacman.log.
-  z   Fix Errors    - Repair mirrors, DB lock, keyring, GPG, and update failures.
+  z   Fix Errors    - Retry signed upgrades and repopulate installed trust anchors.
 
 ADMIN TOOLS:
   x   By Size       - List installed packages sorted by installation size.
@@ -1467,13 +1467,16 @@ trap 'exit 143' TERM
 # ==============================================================================
 # CLI ARGUMENT DISPATCH
 # ==============================================================================
-# flag= / --flag= tokens are collected before the directive in the argument
+# flag= / --flag= tokens are collected anywhere before an explicit -- in the argument
 # list into argument_flag (comma-separated values allowed). The old code set
 # the variable and then 'exec "$0" ...' — exec replaces the process image, so
 # the flag was always silently lost.
 _pre_args=()
+_literal_args=false
 for _a in "$@"; do
-	if (( ${#_pre_args[@]} == 0 )) && [[ "$_a" == flag=* || "$_a" == --flag=* ]]; then
+	if [[ "$_a" == -- && "$_literal_args" == false ]]; then
+		_literal_args=true
+	elif [[ "$_literal_args" == false ]] && [[ "$_a" == flag=* || "$_a" == --flag=* ]]; then
 		_v="${_a#*flag=}"
 		if [[ -n "$_v" ]]; then
 			IFS=',' read -r -a _fl <<<"$_v"
@@ -1543,7 +1546,9 @@ main_loop() {
 			0|q|Q) return 0 ;;
 		esac
 		local rc=0
-		if bash "$BACKEND_PATH" "$choice"; then
+		local forwarded=() flag
+		for flag in "${argument_flag[@]}"; do forwarded+=("flag=$flag"); done
+		if bash "$BACKEND_PATH" "${forwarded[@]}" "$choice"; then
 			printf 'Task complete.\n'
 		else
 			rc=$?

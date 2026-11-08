@@ -176,6 +176,17 @@ exit "${PACMAN_RC:-0}"''')
         self.assertEqual(p.returncode,0)
         self.assertIn('Updates: 0',p.stdout)
 
+    def test_flag_forwarding_before_after_and_literal_separator(self):
+        for args in [('flag=--needed','i','example'),('i','flag=--needed','example')]:
+            self.log.unlink(missing_ok=True)
+            p=self.backend(*args)
+            self.assertEqual(p.returncode,0,p.stderr)
+            self.assertEqual(self.calls().strip(),'--needed -S -- example')
+        self.log.unlink(missing_ok=True)
+        p=self.backend('i','--','flag=literal')
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(self.calls().strip(),'-S -- flag=literal')
+
 class RollbackContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

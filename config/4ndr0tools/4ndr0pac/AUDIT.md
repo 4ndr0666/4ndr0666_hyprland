@@ -25,3 +25,9 @@ Tests substitute package commands and exercise actual frontend/backend dispatch 
 Run `bash tests/unit/test-4ndr0pac-audit.sh` from the repository root. It performs no package transactions. A normal-user `bash config/4ndr0tools/4ndr0pac/install.sh` installs into the user configuration and creates ~/.local/bin/4ndr0pac; sudo retains the system-wide installation mode. Installation is a separate operator action.
 
 Full GUP certification remains OPEN. See GUP_GAP_REGISTER.md before deployment.
+
+## Follow-up work order
+
+Diagnostics now preserve each report section while reporting unavailable providers explicitly. Rollback uses rollback_plan.py, deployed alongside the frontend/backend: it parses exact ALPM transitions, requires contiguous selected history and matching installed state, queries archive metadata, validates every required version before mutation, records plans and command exits, rechecks package state/archive hashes, verifies the final state and recognizes already-reversed plans. Mixed install/remove plans require two pacman transactions and are explicitly not advertised as atomic. Native failure/recovery testing remains outstanding.
+
+The preceding checkpoint narrowed flag= parsing; the superset review identified that as a regression. Flags are again accepted before or after the directive, with an explicit -- separator for literal arguments, and are forwarded through the interactive child process. Behavioral regression cases cover the restored contract.
