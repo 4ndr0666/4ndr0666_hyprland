@@ -18,6 +18,10 @@ IFS=$'\n\t'
 SOURCE_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd -P)"
 DEFAULT_INSTALL_LOCATION="/opt/4ndr0pac"
 BIN_DIR="/usr/local/bin"
+if (( EUID != 0 )); then
+    DEFAULT_INSTALL_LOCATION="${XDG_CONFIG_HOME:-$HOME/.config}/4ndr0tools/4ndr0pac"
+    BIN_DIR="$HOME/.local/bin"
+fi
 SYMLINK_PATH="${BIN_DIR}/4ndr0pac"
 DRY_RUN=false
 UNINSTALL=false
@@ -51,7 +55,7 @@ normalize_path() {
     local p="$1"
     [[ "$p" == "~"* ]] && p="${HOME}${p#~}"
     [[ "$p" != /* ]] && p="$(pwd -P)/$p"
-    if ! p="$(readlink -f -- "$p")"; then
+    if ! p="$(realpath -m -- "$p")"; then
         log_error "Unable to canonicalize installation path: $p"
         return 1
     fi
@@ -75,11 +79,13 @@ Usage: $(basename "$0") [OPTIONS]
 Options:
   -n, --dry-run       Validate and simulate installation; make no filesystem changes.
   -u, --uninstall     Remove the managed installation and invocation link.
+  --bin-dir PATH     Invocation directory (default: $BIN_DIR).
   -p, --path PATH     Installation target (default: $DEFAULT_INSTALL_LOCATION).
   -h, --help          Show this help.
 
 Examples:
-  sudo $(basename "$0")
+  $(basename "$0")                      # install for the current user
+  sudo $(basename "$0")                 # install system-wide
   sudo $(basename "$0") --dry-run
   sudo $(basename "$0") --path /opt/4ndr0pac
   sudo $(basename "$0") --uninstall
@@ -90,6 +96,11 @@ while (($#)); do
     case "$1" in
         -n|--dry-run) DRY_RUN=true ;;
         -u|--uninstall) UNINSTALL=true ;;
+        --bin-dir)
+            (($# >= 2)) || { log_error "--bin-dir requires a value"; exit 2; }
+            BIN_DIR="$2"
+            shift
+            ;;
         -p|--path)
             (($# >= 2)) || { log_error "--path requires a value"; exit 2; }
             INSTALL_LOCATION="$2"
@@ -101,8 +112,23 @@ while (($#)); do
     shift
 done
 
-INSTALL_LOCATION="$(normalize_path "${INSTALL_LOCATION:-$DEFAULT_INSTALL_LOCATION}")"
+requested_location="${INSTALL_LOCATION:-$DEFAULT_INSTALL_LOCATION}"
+[[ ! -L "$requested_location" ]] || { log_error "Refusing symlink installation target: $requested_location"; exit 1; }
+INSTALL_LOCATION="$(normalize_path "$requested_location")"
 _validate_install_location_boundary
+BIN_DIR="$(normalize_path "$BIN_DIR")"
+SYMLINK_PATH="$BIN_DIR/4ndr0pac"
+case "$SOURCE_DIR/" in
+    "$INSTALL_LOCATION/"*)
+        [[ "$SOURCE_DIR" == "$INSTALL_LOCATION" ]] || { log_error "Target contains the source; refusing replacement."; exit 1; } ;;
+esac
+case "$INSTALL_LOCATION/" in
+    "$SOURCE_DIR/"*)
+        [[ "$SOURCE_DIR" == "$INSTALL_LOCATION" ]] || { log_error "Target is inside the source; refusing recursive copy."; exit 1; } ;;
+esac
+case "$BIN_DIR/" in
+    "$INSTALL_LOCATION/"*) log_error "Invocation directory cannot be inside the payload."; exit 1 ;;
+esac
 
 _rollback() {
     local rc=$?
@@ -219,16 +245,32 @@ _validate_source() {
         "$root/4ndr0pac.sh" \
         "$root/gup_4ndr0pac.sh" \
         "$root/gup_gap_scan.sh" \
-        "$root/gup_semantic_test.sh"; do
-        if [[ ! -f "$required" ]]; then
+        "$root/gup_semantic_test.sh" \
+        "$root/gup_runtime_test.py"; do
+        if [[ ! -f "$required" || -L "$required" ]]; then
             log_error "Required payload missing: $required"
             missing=1
         fi
     done
     ((missing == 0)) || return 1
     _assert_clean_payload "$root"
+    python3 - "$root" <<'PAYLOADCHECK'
+import os, pathlib, stat, sys
+root = pathlib.Path(sys.argv[1]).resolve()
+for base, dirs, files in os.walk(root):
+    dirs[:] = [d for d in dirs if d != '.git']
+    for name in dirs + files:
+        p = pathlib.Path(base) / name
+        mode = p.lstat().st_mode
+        if stat.S_ISLNK(mode) or not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            sys.exit(f'Unsupported payload link or special file: {p}')
+PAYLOADCHECK
     log_step "Validating every shipped shell payload."
-    find "$root" -type f -name '*.sh' -not -path '*/.git/*' -exec bash -n {} +
+    local script
+    while IFS= read -r -d '' script; do
+        bash -n "$script" || return
+    done < <(find "$root" -type f -name '*.sh' -not -path '*/.git/*' -print0)
+    python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(), filename=sys.argv[1])' "$root/4ndr0pac" || return
     log_step "Validating every shipped Python payload."
     if ! find "$root" -type f -name '*.py' -not -path '*/.git/*' -exec python3 -c 'from pathlib import Path; import ast, sys; [ast.parse(Path(path).read_text(encoding="utf-8"), filename=path) for path in sys.argv[1:]]' {} +; then
         log_error "Python payload validation failed."
@@ -244,15 +286,20 @@ _validate_deployed() {
     log_step "Running GUP validation gates."
     bash "$root/gup_gap_scan.sh"
     bash "$root/gup_semantic_test.sh"
+    bash "$root/gup_4ndr0pac.sh"
 }
 
+# Serialize installs/uninstalls sharing an invocation directory. A retained lock
+# file is intentional: unlinking a locked file lets a second lock inode race it.
+if [[ "$DRY_RUN" != true ]]; then
+    mkdir -p -- "$BIN_DIR"
+    [[ ! -L "$BIN_DIR/.4ndr0pac-install.lock" ]] || { log_error "Refusing symlink lock file."; exit 1; }
+    exec 9>>"$BIN_DIR/.4ndr0pac-install.lock"
+    flock -n 9 || { log_error "Another 4ndr0pac installation is active."; exit 1; }
+fi
+
 if [[ "$UNINSTALL" == true ]]; then
-    [[ $EUID -eq 0 ]] || { log_error "Run uninstall with sudo."; exit 1; }
     log_step "Initiating 4ndr0pac teardown."
-    case "$INSTALL_LOCATION" in
-        /opt/*|/usr/local/*|/home/*|/tmp/*) ;;
-        *) log_error "Refusing unsafe uninstall path: $INSTALL_LOCATION"; exit 1 ;;
-    esac
 
     if [[ -L "$SYMLINK_PATH" ]]; then
         if ! local_link_target="$(readlink "$SYMLINK_PATH")"; then
@@ -324,7 +371,6 @@ if [[ "$UNINSTALL" == true ]]; then
     exit 0
 fi
 
-[[ $EUID -eq 0 ]] || { log_error "Run the installer with sudo."; exit 1; }
 log_step "Source: $SOURCE_DIR"
 log_step "Target: $INSTALL_LOCATION"
 [[ "$DRY_RUN" == true ]] && log_info "DRY-RUN mode active — no filesystem changes will be made."
@@ -369,6 +415,37 @@ if [[ -e "$INSTALL_LOCATION" || -L "$INSTALL_LOCATION" ]]; then
     done
 fi
 
+# Exact repeats retain the existing payload, link, and recovery inventory.
+if [[ "$DRY_RUN" != true && -L "$SYMLINK_PATH" && -d "$INSTALL_LOCATION" ]]; then
+    compare_rc=0
+    python3 - "$SOURCE_DIR" "$INSTALL_LOCATION" <<'COMPARE' || compare_rc=$?
+import os, pathlib, sys
+source, target = map(pathlib.Path, sys.argv[1:])
+try:
+    for base, dirs, files in os.walk(source):
+        dirs[:] = [d for d in dirs if d not in {'.git', '.github', '.gemini'}]
+        for name in files:
+            a = pathlib.Path(base) / name
+            b = target / a.relative_to(source)
+            if b.is_symlink() or not b.is_file() or a.read_bytes() != b.read_bytes():
+                sys.exit(1)
+            if (name == '4ndr0pac' or name.endswith('.sh')) and not os.access(b, os.X_OK):
+                sys.exit(1)
+except OSError as exc:
+    print(exc, file=sys.stderr)
+    sys.exit(2)
+COMPARE
+    if (( compare_rc == 0 )); then
+        _validate_deployed "$INSTALL_LOCATION"
+        "$SYMLINK_PATH" --version >/dev/null
+        log_ok "Already installed; payload, link and previous backups retained."
+        exit 0
+    elif (( compare_rc != 1 )); then
+        log_error "Could not compare the existing installation."
+        exit "$compare_rc"
+    fi
+fi
+
 if [[ "$DRY_RUN" == true ]]; then
     log_step "Simulating deployment transaction."
     if [[ "$SOURCE_DIR" == "$INSTALL_LOCATION" ]]; then
@@ -393,8 +470,12 @@ if [[ "$SOURCE_DIR" != "$INSTALL_LOCATION" ]]; then
     log_step "Building isolated deployment stage."
     _STAGE="$(mktemp -d "$PARENT_DIR/.4ndr0pac-install.XXXXXXXX")"
     chmod 0755 "$_STAGE"
+    # Retain ancillary user files during upgrade; managed source files overlay them.
+    if [[ -d "$INSTALL_LOCATION" ]]; then
+        cp -a -- "$INSTALL_LOCATION/." "$_STAGE/"
+    fi
     if command -v rsync >/dev/null 2>&1; then
-        rsync -a --delete \
+        rsync -a \
             --exclude '.git/' --exclude '.github/' --exclude '.gemini/' \
             --exclude '__pycache__/' --exclude '*.pyc' --exclude '*.pyo' \
             --exclude '.pytest_cache/' --exclude '.mypy_cache/' --exclude '.ruff_cache/' \
@@ -419,6 +500,7 @@ if [[ "$SOURCE_DIR" != "$INSTALL_LOCATION" ]]; then
     _TARGET_INSTALLED=true
     _STAGE=""
 else
+    [[ -x "$INSTALL_LOCATION/4ndr0pac" ]] || { log_error "In-place frontend must already be executable."; exit 1; }
     log_info "Source and target are identical; skipping payload replacement."
 fi
 
@@ -443,9 +525,12 @@ log_step "Verifying installed invocation path."
 "$SYMLINK_PATH" --version >/dev/null
 _ROLLBACK_NEEDED=false
 if [[ -n "$_TARGET_BACKUP" && -d "$_TARGET_BACKUP" ]]; then
-    if ! rm -rf -- "$_TARGET_BACKUP"; then
-        log_error "Cleanup could not remove deployment recovery backup; retained at $_TARGET_BACKUP."
-        exit 1
+    if [[ -d "$_TARGET_BACKUP/payload" ]]; then
+        log_info "Previous installation retained at $_TARGET_BACKUP/payload"
+        _TARGET_BACKUP=""
+    else
+        rm -rf -- "$_TARGET_BACKUP"
+        _TARGET_BACKUP=""
     fi
 fi
 if [[ -n "$_LINK_BACKUP" && -d "$_LINK_BACKUP" ]]; then

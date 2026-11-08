@@ -20,6 +20,8 @@ RESET='\e[0m'
 AUR_Helper=""
 argument_flag=()
 argument_input=""
+argument_args=()
+BACKEND_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
 
 # --- AUR HELPER DETECTION ---
 detect_aur_helper() {
@@ -69,22 +71,30 @@ _need() {
 	fi
 }
 
+_query_orphans() {
+	local output rc=0
+	local -n result="$1"
+	result=()
+	if output="$(pacman -Qtdq 2>"$WORK_DIR/orphans.err")"; then
+		[[ -z "$output" ]] || mapfile -t result <<< "$output"
+		return 0
+	else
+		rc=$?
+	fi
+	if (( rc == 1 )) && [[ -z "$output" && ! -s "$WORK_DIR/orphans.err" ]]; then
+		return 0
+	fi
+	cat "$WORK_DIR/orphans.err" >&2
+	printf 'Orphan query failed (exit %s).\n' "$rc" >&2
+	return "$rc"
+}
+
 _remove_db_lock() {
 	local dbpath
-	if ! dbpath="$(awk -F '=' '/^DBPath/ {gsub(" ","",$2); print $2}' /etc/pacman.conf)"; then
-		echo -e " ${BRED}Failed to read DBPath from /etc/pacman.conf.${RESET}"
+	dbpath="$(pacman-conf DBPath)" || return
+	if [[ -e "${dbpath%/}/db.lck" ]]; then
+		printf 'Pacman database is locked: %s/db.lck. No lock was removed.\n' "${dbpath%/}" >&2
 		return 1
-	fi
-	dbpath="${dbpath:-/var/lib/pacman/}"
-	if [[ -f "${dbpath}db.lck" ]]; then
-		# v1.6: never remove the lock while pacman is running (corruption risk).
-		if pgrep -x pacman &>/dev/null; then
-			echo " pacman is currently running — NOT removing db.lck (avoids database corruption)."
-			return 0
-		fi
-		echo " removing stale pacman database lock ..."
-		sudo unlink "${dbpath}db.lck"
-		echo ""
 	fi
 }
 
@@ -119,57 +129,23 @@ _check_network_connectivity() {
 }
 
 func_diff() {
-	local file1 file2 half_width cols
-	file1="$(echo "$argument_input" | awk '{print $1}')"
-	file2="$(echo "$argument_input" | awk '{print $2}')"
-	if [[ -z "$file1" || -z "$file2" || ! -f "$file1" || ! -f "$file2" ]]; then
-		echo -e " ${BRED}Usage: 4ndr0pac.sh diff <file1> <file2> — both files must exist.${RESET}"
-		return 1
+	if (( ${#argument_args[@]} != 2 )); then
+		printf 'Usage: 4ndr0pac.sh diff <file1> <file2>\n' >&2
+		return 2
 	fi
-	cols=$(tput cols)
-	half_width=$(((cols / 2) - ${#file1} - ${#file2}))
-	half_width=$((half_width > 1 ? half_width : 1))
-
-	echo -n -e "${RED}${BOLD}$file1"
-	printf "%*s\n" "$half_width" "$file2"
-	tput sgr0
+	local cols
+	cols="$(tput cols 2>/dev/null)" || cols=120
 	diff --side-by-side --suppress-common-lines --ignore-all-space \
-		--color=always --width="$(tput cols)" "$file1" "$file2"
+		--color=auto --width="$cols" -- "${argument_args[@]}"
 }
 
 # ==============================================================================
 # FUNC_U — Update System
 # ==============================================================================
 func_u() {
-	if ! _check_network_connectivity; then
-		echo -e " ${BRED}No network connectivity detected (DNS lookup to archlinux.org timed out).${RESET}"
-		echo -e " ${BOLD}Skipping sync to avoid flooding unreachable mirrors. Check your connection and retry.${RESET}"
-		return 1
-	fi
-
-	local install_successful=false
-	if aur_exec -Syu; then
-		install_successful=true
-	fi
-	if [[ "$install_successful" == "false" ]]; then
-		if ! sudo pacman -Syu --color always; then
-			echo -e " ${BOLD}Updates from system repositories have failed.${RESET}"
-			if ! _check_network_connectivity; then
-				echo -e " ${BRED}Connectivity was lost during the sync attempt. Not retrying — check your network first.${RESET}"
-				return 1
-			fi
-			echo -e " ${BRED}Network is reachable; failure was mirror-specific. Retry with --overwrite '*' (pacman will REPLACE all conflicting files — configs may be clobbered)? [y/N] ${RESET}"
-			read -r -n 1 -e answer
-			case "${answer:-n}" in
-			y | Y | yes | Yes)
-				sudo pacman -Syu --color always --overwrite='*'
-				;;
-			*)
-				echo -e " ${BOLD}Packages have not been updated.${RESET}"
-				;;
-			esac
-		fi
-	fi
+	# Preserve the real failure; an update failure does not establish a mirror
+	# problem and never justifies a blanket --overwrite retry.
+	aur_exec -Syu
 	_update_extra_package_managers
 }
 
@@ -177,78 +153,16 @@ func_u() {
 # FUNC_M — Maintain System
 # ==============================================================================
 func_m() {
-	if ! sudo find /tmp -maxdepth 1 -name '4ndr0pac*' -exec rm -rf -- {} +; then
-		echo -e " ${BRED}Failed to remove 4ndr0pac temporary artifacts.${RESET}"
-		return 1
-	fi
 
 	_remove_db_lock
 
-	local cache
-	if ! cache="$(awk -F '=' '/^CacheDir/ {gsub(" ","",$2); print $2}' /etc/pacman.conf)"; then
-		echo -e " ${BRED}Failed to read CacheDir from /etc/pacman.conf.${RESET}"
-		return 1
+	_refresh_mirrors
+	sudo pacman "${argument_flag[@]}" -Syu
+	if command -v flatpak >/dev/null 2>&1; then
+		sudo flatpak repair
+		flatpak uninstall --unused
 	fi
-	cache="${cache:-/var/cache/pacman/pkg/}"
-
-	if ! sudo find "$cache" -type f -iname "*.part" -delete; then
-		echo -e " ${BRED}Failed to remove partially downloaded packages from cache.${RESET}"
-		return 1
-	fi
-
-	if ! sudo find "$cache" -maxdepth 1 -name 'download-*' -delete; then
-		echo -e " ${BRED}Failed to remove transient download descriptors from package cache.${RESET}"
-		return 1
-	fi
-
-	local connection_error=true
-	echo " choosing fastest mirror (which can take a while) and updating system ..."
-
-	if command -v pacman-mirrors &>/dev/null; then
-		if sudo pacman-mirrors -f 0; then
-			sudo pacman -Syyuu --noconfirm
-			connection_error=false
-		fi
-	elif command -v reflector &>/dev/null; then
-		if sudo reflector --verbose --protocol https --age 6 --delay 6 --sort rate \
-			--connection-timeout 2 --score 30 --fastest 10 --save /etc/pacman.d/mirrorlist; then
-			sudo pacman -Syyuu --noconfirm
-			connection_error=false
-		fi
-	else
-		local mirror_server_list
-		if ! mirror_server_list="$(curl --fail --silent 'https://archlinux.org/mirrorlist/?country=all&protocol=https&use_mirror_status=on')"; then
-			echo -e " ${BRED}Mirror list download failed.${RESET}"
-			mirror_server_list=""
-		fi
-		if [[ -n "$mirror_server_list" ]]; then
-			mirror_server_list="$(echo "$mirror_server_list" | sed -e 's/^#Server/Server/' -e '/^#/d')"
-			if ! mirror_server_list="$(echo "$mirror_server_list" | sudo rankmirrors -n 10 --max-time 2 --verbose -)"; then
-				echo -e " ${BRED}Mirror ranking failed.${RESET}"
-				mirror_server_list=""
-			fi
-			if [[ -n "$(echo "$mirror_server_list" | awk '/ ... /')" ]]; then
-				echo "$mirror_server_list" | sudo tee /etc/pacman.d/mirrorlist
-				sudo pacman -Syyuu --noconfirm
-				connection_error=false
-			fi
-		fi
-		if [[ "$connection_error" == "true" ]]; then
-			echo -e " ${RED}No mirror tool found and curl fallback failed. Skipping mirror sort.${RESET}"
-		fi
-	fi
-	echo ""
-
-	if [[ "$connection_error" == "false" ]]; then
-		if command -v flatpak &>/dev/null; then
-			echo " repairing flatpak(s) ..."
-			sudo flatpak repair
-			echo " cleaning up orphaned flatpak(s) ..."
-			flatpak uninstall --unused --delete-data -y
-			echo ""
-		fi
-		_update_extra_package_managers
-	fi
+	_update_extra_package_managers
 
 	echo " searching orphans ..."
 	case "$AUR_Helper" in
@@ -257,10 +171,8 @@ func_m() {
 	paru) paru -c ;;
 	*)
 		local orphans=()
-		if ! mapfile -t orphans < <(pacman -Qqdt 2>/dev/null); then
-			echo -e " ${BRED}Unable to query orphaned packages; skipping orphan removal.${RESET}"
-			orphans=()
-		fi
+		_query_orphans orphans
+
 		if [[ ${#orphans[@]} -gt 0 ]]; then
 			pacman -Qdt --color always
 			echo -e " ${BRED}Do you want to remove these orphaned packages? [Y/n] ${RESET}"
@@ -358,12 +270,12 @@ func_m() {
 	if [[ -n "$AUR_Helper" ]] && [[ "$AUR_Helper" != "pacman" ]]; then
 		echo " checking AUR package(s) (which can take a while) ..."
 		if curl --url 'https://aur.archlinux.org/packages.gz' --create-dirs \
-			--output "/tmp/4ndr0pac-aur/packages.gz" &>/dev/null; then
-			if ! gunzip -f "/tmp/4ndr0pac-aur/packages.gz"; then echo -e " ${BRED}AUR package index decompression failed; AUR orphan analysis skipped.${RESET}"; fi
+			--output "$WORK_DIR/aur/packages.gz" &>/dev/null; then
+			if ! gunzip -f "$WORK_DIR/aur/packages.gz"; then echo -e " ${BRED}AUR package index decompression failed; AUR orphan analysis skipped.${RESET}"; fi
 		fi
-		if [[ -f /tmp/4ndr0pac-aur/packages ]]; then
+		if [[ -f "$WORK_DIR/aur/packages" ]]; then
 			local aur_orphans
-			aur_orphans="$(comm -23 <(pacman -Qqm | sort) <(sort -u /tmp/4ndr0pac-aur/packages) || true)"
+			aur_orphans="$(comm -23 <(pacman -Qqm | sort) <(sort -u "$WORK_DIR/aur/packages") || true)"
 			if [[ -n "$aur_orphans" ]]; then
 				echo -e " ${BOLD}The following packages are neither in your repo nor the AUR:${RESET}"
 				echo -e " ${BRED}It is recommended to remove these packages carefully:${RESET}"
@@ -422,28 +334,38 @@ func_m() {
 	fi
 }
 
-# --- ENTRY POINT TRIGGER ---
-detect_aur_helper
 
 # ==============================================================================
 # FUNC_I — Install Packages (Native)
 # ==============================================================================
 func_i() {
+	if (( ${#argument_args[@]} )); then
+		sudo pacman "${argument_flag[@]}" -S -- "${argument_args[@]}"
+		return
+	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
 	echo -e " ${CYAN}Fetching synchronization databases...${RESET}"
 	local pkgs=()
-	mapfile -t pkgs < <(pacman -Slq | sort -u | fzf \
+	local inventory selection selection_rc
+	inventory="$(pacman -Slq | sort -u)" || return
+	if selection="$(printf '%s\n' "$inventory" | fzf \
 		--multi \
 		--reverse \
 		--prompt="[Install Native] > " \
 		--preview 'pacman -Si {} | grep -v "^$" || echo "Package not found or requires sync."' \
 		--preview-window=right:60%:wrap \
-		--bind 'ctrl-a:select-all,ctrl-d:deselect-all,ctrl-t:toggle-all')
+		--bind 'ctrl-a:select-all,ctrl-d:deselect-all,ctrl-t:toggle-all')"; then
+		[[ -n "$selection" ]] && mapfile -t pkgs <<< "$selection"
+	else
+		selection_rc=$?
+		(( selection_rc == 1 || selection_rc == 130 )) && return 0
+		return "$selection_rc"
+	fi
 
 	if [[ ${#pkgs[@]} -gt 0 ]]; then
 		4ndr0pac_tty_clean
 		echo -e " ${BOLD}Installing: ${pkgs[*]}${RESET}"
-		aur_exec -S "${pkgs[@]}"
+		sudo pacman "${argument_flag[@]}" -S -- "${pkgs[@]}"
 	else
 		echo -e " ${RED}No packages selected.${RESET}"
 	fi
@@ -454,16 +376,41 @@ func_i() {
 # FUNC_A — Search & Install AUR
 # ==============================================================================
 func_a() {
+	[[ "$AUR_Helper" != pacman ]] || { printf "No AUR helper installed.\n" >&2; return 1; }
+	if (( ${#argument_args[@]} )); then
+		aur_exec -S -- "${argument_args[@]}"
+		return
+	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
 	echo -e " ${CYAN}Fetching AUR & Repository databases via ${AUR_Helper}...${RESET}"
 	local pkgs=()
-	mapfile -t pkgs < <("${AUR_Helper}" -Slq 2>/dev/null | sort -u | fzf \
+	local inventory selection selection_rc
+	if [[ "$AUR_Helper" == pamac ]]; then
+		printf 'Search AUR packages: '
+		local query
+		read -r query || return
+		[[ -n "$query" ]] || return 0
+		pamac search -a "$query"
+		printf 'Package names to build (space separated; blank cancels): '
+		read -r -a pkgs || return
+		(( ${#pkgs[@]} )) || return 0
+		pamac build -- "${pkgs[@]}"
+		return
+	fi
+	inventory="$("${AUR_Helper}" -Slq | sort -u)" || return
+	if selection="$(printf '%s\n' "$inventory" | fzf \
 		--multi \
 		--reverse \
 		--prompt="[Install AUR/Native] > " \
 		--preview "${AUR_Helper} -Si {} 2>/dev/null | grep -v '^$' || echo 'Fetching data...'" \
 		--preview-window=right:60%:wrap \
-		--bind 'ctrl-a:select-all,ctrl-d:deselect-all,ctrl-t:toggle-all')
+		--bind 'ctrl-a:select-all,ctrl-d:deselect-all,ctrl-t:toggle-all')"; then
+		[[ -n "$selection" ]] && mapfile -t pkgs <<< "$selection"
+	else
+		selection_rc=$?
+		(( selection_rc == 1 || selection_rc == 130 )) && return 0
+		return "$selection_rc"
+	fi
 
 	if [[ ${#pkgs[@]} -gt 0 ]]; then
 		4ndr0pac_tty_clean
@@ -479,16 +426,28 @@ func_a() {
 # FUNC_R — Remove Packages & Dependencies (with full recovery loop)
 # ==============================================================================
 func_r() {
+	if (( ${#argument_args[@]} )); then
+		sudo pacman "${argument_flag[@]}" -Rns -- "${argument_args[@]}"
+		return
+	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
 	echo -e " ${CYAN}Loading installed packages...${RESET}"
 	local pkgs=()
-	mapfile -t pkgs < <(pacman -Qq | fzf \
+	local inventory selection selection_rc
+	inventory="$(pacman -Qq)" || return
+	if selection="$(printf '%s\n' "$inventory" | fzf \
 		--multi \
 		--reverse \
 		--prompt="[Remove] > " \
 		--preview 'pacman -Qi {}' \
 		--preview-window=right:60%:wrap \
-		--bind 'ctrl-a:select-all,ctrl-d:deselect-all,ctrl-t:toggle-all')
+		--bind 'ctrl-a:select-all,ctrl-d:deselect-all,ctrl-t:toggle-all')"; then
+		[[ -n "$selection" ]] && mapfile -t pkgs <<< "$selection"
+	else
+		selection_rc=$?
+		(( selection_rc == 1 || selection_rc == 130 )) && return 0
+		return "$selection_rc"
+	fi
 
 	if [[ ${#pkgs[@]} -eq 0 ]]; then
 		echo -e " ${RED}No packages selected.${RESET}"
@@ -570,6 +529,10 @@ func_l() {
 # FUNC_T — Dependency Tree (packages required BY target)
 # ==============================================================================
 func_t() {
+	if (( ${#argument_args[@]} )); then
+		pactree -c -- "${argument_args[@]}"
+		return
+	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
 	if ! command -v pactree &>/dev/null; then
 		echo -e " ${BRED}Error: 'pactree' is not installed. Please install 'pacman-contrib'.${RESET}"
@@ -589,6 +552,10 @@ func_t() {
 # FUNC_V — Reverse Dependency Tree (packages that depend ON target)
 # ==============================================================================
 func_v() {
+	if (( ${#argument_args[@]} )); then
+		pactree -cr -- "${argument_args[@]}"
+		return
+	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
 	if ! command -v pactree &>/dev/null; then
 		echo -e " ${BRED}Error: 'pactree' is not installed. Please install 'pacman-contrib'.${RESET}"
@@ -700,7 +667,7 @@ func_b() {
 
 	pacui_cache_downgrade="$(echo "${pacui_cache_packages}" | awk '/upgraded/ {print $2}' || true)"
 	if [[ -n "$pacui_cache_downgrade" ]]; then
-		pacui_tmp_downgrade="$(mktemp /tmp/4ndr0pac-tmp-downgrade.XXXXXXXX)"
+		pacui_tmp_downgrade="$(mktemp "$WORK_DIR/downgrade.XXXXXXXX")"
 		trap 'rm -f "${pacui_tmp_downgrade}"' RETURN
 
 		pacui_cache_downgrade_counted="$(echo "${pacui_cache_downgrade}" | sort | uniq -c)"
@@ -735,7 +702,7 @@ func_b() {
 
 	pacui_cache_upgrade="$(echo "${pacui_cache_packages}" | awk '/downgraded/ {print $2}' || true)"
 	if [[ -n "$pacui_cache_upgrade" ]]; then
-		pacui_tmp_upgrade="$(mktemp /tmp/4ndr0pac-tmp-upgrade.XXXXXXXX)"
+		pacui_tmp_upgrade="$(mktemp "$WORK_DIR/upgrade.XXXXXXXX")"
 		trap 'rm -f "${pacui_tmp_upgrade}"' RETURN
 
 		pacui_cache_upgrade_counted="$(echo "${pacui_cache_upgrade}" | sort | uniq -c)"
@@ -772,268 +739,78 @@ func_b() {
 # ==============================================================================
 # FUNC_FIX — Fix Pacman Errors
 # ==============================================================================
-func_fix() {
-	if ! sudo find /tmp/ -maxdepth 1 -iname '4ndr0pac*' -exec rm -rf -- {} +; then
-		echo -e " ${BRED}Failed to remove 4ndr0pac temporary artifacts.${RESET}"
-		return 1
-	fi
-
-	_remove_db_lock
-
-	local installed_db_desc=""
-	local scan_rc=0
-	if installed_db_desc="$(sudo find /var/lib/pacman/local -name 'desc' -exec grep -l '%INSTALLED_DB%' {} +)"; then
-		scan_rc=0
-	else
-		scan_rc=$?
-	fi
-	if (( scan_rc != 0 && scan_rc != 1 )); then
-		echo -e " ${BRED}Failed to inspect pacman local database descriptors.${RESET}"
-		return "$scan_rc"
-	fi
-	if [[ -n "$installed_db_desc" ]]; then
-		while IFS= read -r desc_file; do
-			if ! sudo sed -i '/^%INSTALLED_DB%$/{N;d;}' "$desc_file"; then
-				echo -e " ${BRED}Failed to repair pacman local database descriptor: $desc_file${RESET}"
-				return 1
-			fi
-		done <<< "$installed_db_desc"
-	fi
-
-	echo " fixing mirrors (which can take a while) ..."
-	if command -v pacman-mirrors &>/dev/null; then
-		sudo pacman-mirrors -f 0 && sudo pacman -Syy
-	elif command -v reflector &>/dev/null; then
-		sudo reflector --verbose --protocol https,ftps --age 5 --sort rate \
-			--save /etc/pacman.d/mirrorlist && sudo pacman -Syy
-	else
-		local mirror_server_list
-		if ! mirror_server_list="$(curl --fail --silent 'https://archlinux.org/mirrorlist/?country=all&protocol=https&use_mirror_status=on')"; then
-			echo -e " ${BRED}Mirror list download failed.${RESET}"
-			mirror_server_list=""
-		fi
-		if [[ -n "$mirror_server_list" ]]; then
-			mirror_server_list="$(echo "$mirror_server_list" | sed -e 's/^#Server/Server/' -e '/^#/d')"
-			if ! mirror_server_list="$(echo "$mirror_server_list" | sudo rankmirrors -n 10 --max-time 2 --verbose -)"; then
-				echo -e " ${BRED}Mirror ranking failed.${RESET}"
-				mirror_server_list=""
-			fi
-			if [[ -n "$(echo "$mirror_server_list" | awk '/ ... /')" ]]; then
-				echo "$mirror_server_list" | sudo tee /etc/pacman.d/mirrorlist
-				sudo pacman -Syy
-			fi
-		fi
-	fi
-	echo ""
-
-	local server
-	server="$(grep "^Server =" -m 1 /etc/pacman.d/mirrorlist | awk -F '=' '{print $2}' | awk -F '$' '{print $1}' | xargs || true)"
-
-	if [[ -z "$server" ]] || ! curl --silent --fail "$server" &>/dev/null; then
-		echo ""
-		echo -e " ${BRED}Either there is something wrong with your internet connection or with your mirror: $server${RESET}"
-		echo -e " ${BRED}Please make sure both are ok and rerun Fix Pacman Errors.${RESET}"
-		echo ""
-		return 1
-	fi
-
-	echo ""
-	echo " sudo dirmngr </dev/null ..."
-	if ! sudo dirmngr </dev/null 2>/dev/null; then
-		echo ""
-		echo -e " ${BRED}The following dirmngr errors have occurred:${RESET}"
-		if ! sudo dirmngr </dev/null; then
-			echo -e " ${BRED}dirmngr diagnostic retry failed; keyserver diagnostics remain unavailable.${RESET}"
-		fi
-	fi
-	echo ""
-
-	echo " cleaning pacman cache ..."
-	sudo pacman -Sc --noconfirm
-	echo ""
-
-	if [[ -f "$HOME/.gnupg/gpg.conf" ]]; then
-		if ! grep -q "/etc/pacman.d/gnupg/pubring.gpg" "$HOME/.gnupg/gpg.conf" &>/dev/null; then
-			echo " trusting keys from system developers ..."
-			{
-				echo "# "
-				echo "# Automatically trust all keys in Pacman's keyring:"
-				echo "keyring /etc/pacman.d/gnupg/pubring.gpg"
-				echo ""
-			} >>"$HOME/.gnupg/gpg.conf"
-		fi
-	fi
-
-	echo " trying to update system conventionally ..."
-	if ! sudo pacman -Syuu --noconfirm; then
-		echo ""
-		echo -e " ${BRED}Conventional update(s) failed. Please read the error message(s) above.${RESET}"
-		echo -e " ${BRED}Did the update fail because of key or keyring errors? [y/N]${RESET}"
-		read -r -n 1 -e answer
-
-		case "${answer:-n}" in
-		y | Y | yes | YES | Yes)
-			echo ""
-			echo " Lowering pacman securities only inside an isolated temporary pacman configuration ..."
-
-			(
-				recovery_conf="$(mktemp "${TMPDIR:-/tmp}/4ndr0pac-pacman.conf.XXXXXXXX")" || exit 1
-				trap 'rm -f -- "$recovery_conf"' EXIT
-				chmod 600 "$recovery_conf" || exit 1
-
-				if grep -Eq '^[[:space:]]*\[[[:space:]]*options[[:space:]]*\][[:space:]]*$' /etc/pacman.conf; then
-					awk '
-					BEGIN {
-						in_options = 0
-					}
-
-					/^[[:space:]]*\[/ {
-						in_options = ($0 ~ /^[[:space:]]*\[[[:space:]]*options[[:space:]]*\][[:space:]]*$/)
-						print
-						if (in_options) {
-							print "SigLevel = Never"
-						}
-						next
-					}
-
-					/^[[:space:]]*SigLevel[[:space:]]*=/ {
-						print "SigLevel = Never"
-						next
-					}
-
-					{
-						print
-					}
-				' /etc/pacman.conf >"$recovery_conf" || exit 1
-				else
-					{
-						printf '%s\n' '[options]' 'SigLevel = Never'
-						cat /etc/pacman.conf
-					} >"$recovery_conf" || exit 1
-				fi
-
-				echo ""
-				echo " trying to update system manually without checking keys ..."
-				if ! sudo pacman --config "$recovery_conf" -Syu; then
-					echo ""
-					echo -e " ${BRED}Manual update failed.${RESET}"
-					echo ""
-					exit 1
-				fi
-
-				echo ""
-				echo -e " ${BRED}Update succeeded despite the temporary lack of key checks.${RESET}"
-				echo -e " ${BRED}Should 4ndr0pac prevent all future key / keyring errors? [y/N]${RESET}"
-				read -r -n 1 -e answer2
-
-				case "${answer2:-n}" in
-				y | Y | yes | YES | Yes)
-					if [[ -d /etc/pacman.d/gnupg ]]; then
-						echo ""
-						echo " removing broken gnupg keyring ..."
-						if ! sudo rm -rf -- /etc/pacman.d/gnupg; then
-							echo -e " ${BRED}Failed to remove the broken pacman keyring. Aborting keyring repair.${RESET}"
-							exit 1
-						fi
-					fi
-
-					echo ""
-					echo " reinstalling gnupg ..."
-					sudo pacman --config "$recovery_conf" -Syu gnupg --noconfirm
-
-					echo ""
-					echo " installing all necessary keyrings ..."
-					local keyrings=()
-					mapfile -t keyrings < <(
-						pacman -Qsq '(-keyring)' | grep -v -i -E '(gnome|python|debian)'
-					)
-
-					if [[ ${#keyrings[@]} -gt 0 ]]; then
-						sudo pacman --config "$recovery_conf" -Syu "${keyrings[@]}" --noconfirm
-					fi
-
-					echo ""
-					echo " initializing and populating keyring ..."
-					if sudo pacman-key --init; then
-						echo ""
-						if ! sudo pacman-key --populate "${keyrings[@]%-keyring}" 2>/dev/null; then
-							sudo pacman-key --populate
-						fi
-					else
-						sudo pacman-key --populate
-					fi
-
-					echo ""
-					echo " updating file database ..."
-					sudo pacman -Fyy
-					echo ""
-					;;
-
-				n | N | no | NO | No)
-					echo ""
-					echo " do not fix keyring(s) ..."
-					echo ""
-					echo " updating file database ..."
-					sudo pacman -Fyy
-					echo ""
-					;;
-
-				*)
-					echo ""
-					echo -e " ${BRED}Answer not recognized. All attempts to fix your system were stopped.${RESET}"
-					echo ""
-					;;
-				esac
-			)
-			;;
-
-		n | N | no | NO | No)
-			if [[ "$(cat /proc/1/comm)" == "systemd" ]]; then
-				echo ""
-				echo " sudo systemctl stop ntpd.service ..."
-				if ! sudo systemctl stop ntpd.service &>/dev/null; then
-					echo -e " ${BRED}Could not stop ntpd.service; continuing may leave another time-sync process active.${RESET}"
-				fi
-				echo ""
-				echo " installing ntp ..."
-				sudo pacman -S ntp --noconfirm
-				echo ""
-				echo " setting clock (which can take a while) ..."
-				sudo ntpd -qg && sudo hwclock -w
-				echo ""
-			fi
-
-			echo " trying to update system manually again ..."
-			if ! sudo pacman -Syuu; then
-				echo ""
-				echo -e " ${BRED}Update still not successful. 4ndr0pac is unable to fix the system automatically.${RESET}"
-				echo -e " ${BRED}Read all error messages carefully and try to fix them yourself.${RESET}"
-				echo ""
-			else
-				echo ""
-				echo " updating file database ..."
-				sudo pacman -Fyy
-				echo ""
-			fi
-			;;
-
-		*)
-			echo ""
-			echo -e " ${BRED}Answer not recognized. All attempts to fix your system were stopped.${RESET}"
-			;;
+_repair_keyring() {
+	local installed pkg
+	local anchor_dir="${1:-/usr/share/pacman/keyrings}"
+	local keyrings=()
+	installed="$(pacman -Qq)" || return
+	while IFS= read -r pkg; do
+		case "$pkg" in
+			*-keyring)
+				[[ -f "$anchor_dir/${pkg%-keyring}.gpg" ]] && keyrings+=("$pkg")
+				;;
 		esac
-	else
-		echo ""
-		echo " updating file database ..."
-		sudo pacman -Fyy
-		echo ""
+	done <<< "$installed"
+	if (( ${#keyrings[@]} == 0 )); then
+		printf 'No installed pacman trust anchors found; use verified distribution recovery media.\n' >&2
+		return 1
 	fi
+	printf 'Repopulating installed trust anchors; signature verification stays enabled.\n'
+	sudo pacman-key --init
+	sudo pacman-key --populate "${keyrings[@]%-keyring}"
+	sudo pacman "${argument_flag[@]}" -Syu "${keyrings[@]}"
+	sudo pacman -Fy
+}
+
+_refresh_mirrors() {
+	# Arch Linux ARM uses a different mirror layout. Keep its configured list.
+	local machine
+	machine="$(uname -m)" || return
+	if [[ "$machine" != x86_64 ]]; then
+		printf 'Keeping configured %s mirrors.\n' "$machine"
+		return 0
+	fi
+	if command -v pacman-mirrors >/dev/null 2>&1; then
+		sudo pacman-mirrors -f 0
+	elif command -v reflector >/dev/null 2>&1; then
+		# Stage output before replacing a working list.
+		reflector --protocol https --age 6 --sort rate --connection-timeout 2 \
+			--save "$WORK_DIR/mirrorlist"
+		grep -q '^Server' "$WORK_DIR/mirrorlist"
+		sudo cp -a -- /etc/pacman.d/mirrorlist "/etc/pacman.d/mirrorlist.4ndr0pac.$(date +%s).$$"
+		sudo install -m 644 -- "$WORK_DIR/mirrorlist" /etc/pacman.d/mirrorlist
+	else
+		printf 'Keeping configured mirrors (no distribution mirror tool installed).\n'
+	fi
+}
+
+func_fix() {
+	_remove_db_lock
+	printf 'Retrying a complete signed system upgrade with the configured mirrors.\n'
+	local rc
+	if sudo pacman "${argument_flag[@]}" -Syu; then
+		sudo pacman -Fy
+		return
+	else
+		rc=$?
+	fi
+	printf 'Upgrade failed (exit %s). Was this a keyring/signature error? [y/N] ' "$rc"
+	local answer
+	read -r answer || return "$rc"
+	case "${answer,,}" in
+		y|yes) _repair_keyring ;;
+		*) return "$rc" ;;
+	esac
 }
 
 # ==============================================================================
 # FUNC_D — Rollback / Downgrade Package
 # ==============================================================================
 func_d() {
+	if (( ${#argument_args[@]} )); then
+		sudo downgrade -- "${argument_args[@]}"
+		return
+	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
 	if ! command -v downgrade &>/dev/null; then
 		echo -e " ${BRED}Error: 'downgrade' is not installed. Please install it from the AUR.${RESET}"
@@ -1056,27 +833,29 @@ func_d() {
 func_e() {
 	_need fzf "Install 'fzf' (community repo) for the configuration picker." || return 1
 	local editor="${EDITOR:-vim}"
+	local config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 	local configs=()
 
-	[[ -f "$HOME/.config/hypr/hyprland.conf" ]] && configs+=("Hyprland Config          | $HOME/.config/hypr/hyprland.conf")
-	[[ -f "$HOME/.config/hypr/hypridle.conf" ]] && configs+=("Hyprland Idle            | $HOME/.config/hypr/hypridle.conf")
-	[[ -f "$HOME/.config/hypr/hyprlock.conf" ]] && configs+=("Hyprland Lock            | $HOME/.config/hypr/hyprlock.conf")
-	[[ -f "$HOME/.config/hypr/hyprpaper.conf" ]] && configs+=("Hyprland Paper           | $HOME/.config/hypr/hyprpaper.conf")
-	[[ -f "$HOME/.config/waybar/config" ]] && configs+=("Waybar Config            | $HOME/.config/waybar/config")
-	[[ -f "$HOME/.config/waybar/style.css" ]] && configs+=("Waybar Styles            | $HOME/.config/waybar/style.css")
-	[[ -f "$HOME/.config/wofi/config" ]] && configs+=("Wofi Config              | $HOME/.config/wofi/config")
-	[[ -f "$HOME/.config/wofi/style.css" ]] && configs+=("Wofi Styles              | $HOME/.config/wofi/style.css")
-	[[ -f "$HOME/.config/mako/config" ]] && configs+=("Mako Notifications       | $HOME/.config/mako/config")
-	[[ -f "$HOME/.config/dunst/dunstrc" ]] && configs+=("Dunst Notifications      | $HOME/.config/dunst/dunstrc")
-	[[ -f "$HOME/.config/weston.ini" ]] && configs+=("Weston Compositor        | $HOME/.config/weston.ini")
-	[[ -f "$HOME/.config/kitty/kitty.conf" ]] && configs+=("Kitty Config             | $HOME/.config/kitty/kitty.conf")
-	[[ -f "$HOME/.config/alacritty/alacritty.toml" ]] && configs+=("Alacritty Config         | $HOME/.config/alacritty/alacritty.toml")
-	[[ -f "$HOME/.config/foot/foot.ini" ]] && configs+=("Foot Terminal            | $HOME/.config/foot/foot.ini")
-	[[ -f "$HOME/.config/nvim/init.vim" ]] && configs+=("Neovim Init (vim)        | $HOME/.config/nvim/init.vim")
-	[[ -f "$HOME/.config/nvim/init.lua" ]] && configs+=("Neovim Init (lua)        | $HOME/.config/nvim/init.lua")
+	[[ -f "$config_home/hypr/hyprland.lua" ]] && configs+=("Hyprland Lua             | $config_home/hypr/hyprland.lua")
+	[[ -f "$config_home/hypr/hyprland.conf" ]] && configs+=("Hyprland Config          | $config_home/hypr/hyprland.conf")
+	[[ -f "$config_home/hypr/hypridle.conf" ]] && configs+=("Hyprland Idle            | $config_home/hypr/hypridle.conf")
+	[[ -f "$config_home/hypr/hyprlock.conf" ]] && configs+=("Hyprland Lock            | $config_home/hypr/hyprlock.conf")
+	[[ -f "$config_home/hypr/hyprpaper.conf" ]] && configs+=("Hyprland Paper           | $config_home/hypr/hyprpaper.conf")
+	[[ -f "$config_home/waybar/config" ]] && configs+=("Waybar Config            | $config_home/waybar/config")
+	[[ -f "$config_home/waybar/style.css" ]] && configs+=("Waybar Styles            | $config_home/waybar/style.css")
+	[[ -f "$config_home/wofi/config" ]] && configs+=("Wofi Config              | $config_home/wofi/config")
+	[[ -f "$config_home/wofi/style.css" ]] && configs+=("Wofi Styles              | $config_home/wofi/style.css")
+	[[ -f "$config_home/mako/config" ]] && configs+=("Mako Notifications       | $config_home/mako/config")
+	[[ -f "$config_home/dunst/dunstrc" ]] && configs+=("Dunst Notifications      | $config_home/dunst/dunstrc")
+	[[ -f "$config_home/weston.ini" ]] && configs+=("Weston Compositor        | $config_home/weston.ini")
+	[[ -f "$config_home/kitty/kitty.conf" ]] && configs+=("Kitty Config             | $config_home/kitty/kitty.conf")
+	[[ -f "$config_home/alacritty/alacritty.toml" ]] && configs+=("Alacritty Config         | $config_home/alacritty/alacritty.toml")
+	[[ -f "$config_home/foot/foot.ini" ]] && configs+=("Foot Terminal            | $config_home/foot/foot.ini")
+	[[ -f "$config_home/nvim/init.vim" ]] && configs+=("Neovim Init (vim)        | $config_home/nvim/init.vim")
+	[[ -f "$config_home/nvim/init.lua" ]] && configs+=("Neovim Init (lua)        | $config_home/nvim/init.lua")
 	[[ -f "$HOME/.zshrc" ]] && configs+=("Zsh Profile              | $HOME/.zshrc")
 	[[ -f "$HOME/.bashrc" ]] && configs+=("Bash Profile             | $HOME/.bashrc")
-	[[ -f "$HOME/.config/fish/config.fish" ]] && configs+=("Fish Shell               | $HOME/.config/fish/config.fish")
+	[[ -f "$config_home/fish/config.fish" ]] && configs+=("Fish Shell               | $config_home/fish/config.fish")
 	[[ -f "$HOME/.xinitrc" ]] && configs+=("X Server Startup         | $HOME/.xinitrc")
 	[[ -f "$HOME/.Xresources" ]] && configs+=("X Client Applications    | $HOME/.Xresources")
 	[[ -f /etc/pacman.conf ]] && configs+=("Pacman Config            | /etc/pacman.conf")
@@ -1086,13 +865,13 @@ func_e() {
 	[[ -f /etc/xdg/reflector/reflector.conf ]] && configs+=("Reflector Config         | /etc/xdg/reflector/reflector.conf")
 	[[ -f /etc/pamac.conf ]] && configs+=("Pamac Config             | /etc/pamac.conf")
 	[[ -f /etc/pakku.conf ]] && configs+=("Pakku Config             | /etc/pakku.conf")
-	[[ -f "$HOME/.config/yay/config.json" ]] && configs+=("Yay Config               | $HOME/.config/yay/config.json")
-	[[ -f "$HOME/.config/paru/paru.conf" ]] && configs+=("Paru Config (user)       | $HOME/.config/paru/paru.conf")
+	[[ -f "$config_home/yay/config.json" ]] && configs+=("Yay Config               | $config_home/yay/config.json")
+	[[ -f "$config_home/paru/paru.conf" ]] && configs+=("Paru Config (user)       | $config_home/paru/paru.conf")
 	[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/paru/paru.conf" ]] && configs+=("Paru Config (XDG)        | ${XDG_CONFIG_HOME:-$HOME/.config}/paru/paru.conf")
-	[[ -f "$HOME/.config/pikaur.conf" ]] && configs+=("Pikaur Config            | $HOME/.config/pikaur.conf")
-	[[ -f "$HOME/.config/trizen/trizen.conf" ]] && configs+=("Trizen Config            | $HOME/.config/trizen/trizen.conf")
+	[[ -f "$config_home/pikaur.conf" ]] && configs+=("Pikaur Config            | $config_home/pikaur.conf")
+	[[ -f "$config_home/trizen/trizen.conf" ]] && configs+=("Trizen Config            | $config_home/trizen/trizen.conf")
 	[[ -f "${XDG_CONFIG_DIRS:-/etc/xdg}/pacaur/config" ]] && configs+=("Pacaur Config            | ${XDG_CONFIG_DIRS:-/etc/xdg}/pacaur/config")
-	[[ -f "$HOME/.config/aurman/aurman_config" ]] && configs+=("Aurman Config (user)     | $HOME/.config/aurman/aurman_config")
+	[[ -f "$config_home/aurman/aurman_config" ]] && configs+=("Aurman Config (user)     | $config_home/aurman/aurman_config")
 	[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/aurman/aurman_config" ]] && configs+=("Aurman Config (XDG)      | ${XDG_CONFIG_HOME:-$HOME/.config}/aurman/aurman_config")
 	[[ -f /etc/environment ]] && configs+=("System Environment       | /etc/environment")
 	[[ -f /etc/locale.conf ]] && configs+=("Locale Config            | /etc/locale.conf")
@@ -1164,7 +943,7 @@ func_e() {
 		--preview 'bat --color=always {2} 2>/dev/null || cat {2} 2>/dev/null || ls {2} 2>/dev/null || echo "File/directory not found."')
 
 	[[ -z "$selection" ]] && return 0
-	target_path=$(echo "$selection" | awk -F'|' '{print $2}' | xargs)
+	target_path="${selection#*| }"
 
 	if [[ "$target_path" == */ ]]; then
 		local selected_file
@@ -1236,6 +1015,10 @@ func_e() {
 # FUNC_INFO — Detailed Package Information
 # ==============================================================================
 func_info() {
+	if (( ${#argument_args[@]} )); then
+		pacman -Si -- "${argument_args[@]}"
+		return
+	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
 	local target
 	target=$(pacman -Slq | sort -u | fzf --reverse --prompt="[Package Info] > " --preview 'pacman -Si {1}')
@@ -1253,11 +1036,15 @@ func_info() {
 # FUNC_F — Search Files in Packages
 # ==============================================================================
 func_f() {
+	if (( ${#argument_args[@]} )); then
+		pacman -F -- "${argument_args[@]}"
+		return
+	fi
 	echo -n -e " ${CYAN}Enter filename/path to search (e.g., 'libutil.so'): ${RESET}"
 	read -r search_term
 	if [[ -n "$search_term" ]]; then
 		4ndr0pac_tty_clean
-		pacman -Fy "$search_term"
+		pacman -F -- "$search_term"
 		echo ""
 		echo -e " ${BOLD}Press ENTER to return...${RESET}"
 		read -r || true
@@ -1268,6 +1055,10 @@ func_f() {
 # FUNC_FO — List Files Owned by Package
 # ==============================================================================
 func_fo() {
+	if (( ${#argument_args[@]} )); then
+		pacman -Ql -- "${argument_args[@]}"
+		return
+	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
 	local target
 	target=$(pacman -Qq | fzf --reverse --prompt="[List Files In] > " --preview 'pacman -Qi {1}')
@@ -1342,17 +1133,16 @@ func_la() {
 # FUNC_CACHYOS — CachyOS Repository & Kernel Manager
 # ==============================================================================
 func_cachyos() {
+	[[ "$(uname -m)" == x86_64 ]] || { printf "This repository workflow supports x86_64 only.\n" >&2; return 2; }
 	_cachyos_check_repo() {
-		sudo grep -qE '\[(cachyos|cachyos-v3|cachyos-core-v3|cachyos-extra-v3|cachyos-testing-v3|cachyos-v4|cachyos-core-v4|cachyos-extra-v4|cachyos-znver4|cachyos-core-znver4|cachyos-extra-znver4)\]' /etc/pacman.conf
-		isInstalled=$?
-		sudo grep -E '(cachyos|cachyos-v3|cachyos-core-v3|cachyos-extra-v3|cachyos-testing-v3|cachyos-v4|cachyos-core-v4|cachyos-extra-v4|cachyos-znver4|cachyos-core-znver4|cachyos-extra-znver4)' /etc/pacman.conf | grep -v '#\[' | grep -q '\['
-		isCommented=$?
+		if sudo grep -qE '\[(cachyos|cachyos-v3|cachyos-core-v3|cachyos-extra-v3|cachyos-testing-v3|cachyos-v4|cachyos-core-v4|cachyos-extra-v4|cachyos-znver4|cachyos-core-znver4|cachyos-extra-znver4)\]' /etc/pacman.conf; then isInstalled=0; else isInstalled=$?; fi
+		if sudo grep -E '(cachyos|cachyos-v3|cachyos-core-v3|cachyos-extra-v3|cachyos-testing-v3|cachyos-v4|cachyos-core-v4|cachyos-extra-v4|cachyos-znver4|cachyos-core-znver4|cachyos-extra-znver4)' /etc/pacman.conf | grep -v '#\[' | grep -q '\['; then isCommented=0; else isCommented=$?; fi
 	}
 
 	_cachyos_run_script() {
 		local action="${1:---add}"
 		local tmpdir
-		tmpdir="$(mktemp -d /tmp/4ndr0pac-cachyos.XXXXXXXX)"
+		tmpdir="$(mktemp -d "$WORK_DIR/cachyos.XXXXXXXX")"
 		trap 'sudo rm -rf "${tmpdir}"' RETURN
 		echo -e " ${CYAN}Downloading CachyOS repo installer...${RESET}"
 		if ! curl --fail --location https://mirror.cachyos.org/cachyos-repo.tar.xz -o "${tmpdir}/cachyos-repo.tar.xz"; then
@@ -1381,7 +1171,7 @@ func_cachyos() {
 
 	_cachyos_set_default_kernel() {
 		_cachyos_check_repo
-		if [[ "$isInstalled" -ne 0 ]] || [[ "$isCommented" -ne 0 ]]; then
+		if [[ "$isInstalled" -eq 0 && "$isCommented" -eq 0 ]]; then
 			echo -e " ${CYAN}Installing CachyOS kernels...${RESET}"
 			sudo pacman -S --needed --noconfirm linux-cachyos-lts linux-cachyos-lts-headers linux-cachyos linux-cachyos-headers
 			if [[ ! -f /etc/default/grub ]]; then
@@ -1450,8 +1240,8 @@ func_cachyos() {
 	case "${cachyos_choice:-q}" in
 	1) _cachyos_setup_repos ;;
 	2) _cachyos_set_default_kernel ;;
-	3) _cachyos_setup_repos && _cachyos_set_default_kernel ;;
-	4) _cachyos_remove_repos && _cachyos_reset_default_kernel ;;
+	3) _cachyos_setup_repos; _cachyos_set_default_kernel ;;
+	4) _cachyos_remove_repos; _cachyos_reset_default_kernel ;;
 	5) _cachyos_reset_default_kernel ;;
 	q | Q) echo -e " ${BOLD}Cancelled.${RESET}" ;;
 	*) echo -e " ${BRED}Invalid choice.${RESET}" ;;
@@ -1463,6 +1253,7 @@ func_cachyos() {
 # FUNC_CHAOTIC — Chaotic-AUR Repository Installer
 # ==============================================================================
 func_chaotic() {
+	[[ "$(uname -m)" == x86_64 ]] || { printf "This repository workflow supports x86_64 only.\n" >&2; return 2; }
 	if grep -q '\[chaotic-aur\]' /etc/pacman.conf 2>/dev/null; then
 		echo -e " ${BOLD}Chaotic-AUR repository is already installed.${RESET}"
 		return 0
@@ -1503,14 +1294,8 @@ func_cleanup() {
 	sudo pacman -Sc --noconfirm
 
 	local orphans=()
-	local orphan_output
-	if ! orphan_output="$(pacman -Qtdq 2>/dev/null)"; then
-		echo -e " ${BRED}Unable to query orphaned packages; cleanup aborted.${RESET}"
-		return 1
-	fi
-	if [[ -n "$orphan_output" ]]; then
-		mapfile -t orphans <<<"$orphan_output"
-	fi
+	_query_orphans orphans
+
 	if [[ ${#orphans[@]} -gt 0 ]]; then
 		echo -e " ${BRED}The following orphaned packages will be removed:${RESET}"
 		printf '  %s\n' "${orphans[@]}"
@@ -1592,6 +1377,7 @@ func_topgrade() {
 		topgrade
 	else
 		echo -e " ${BRED}topgrade executable could not be mapped to user PATH environments.${RESET}"
+		return 127
 	fi
 }
 
@@ -1649,21 +1435,24 @@ func_remove_de() {
 		;;
 	esac
 
-	echo -n -e " Purge ${BOLD}$selected${RESET} and configurations permanently? [y/N]: "
+	echo -n -e " Remove ${BOLD}$selected${RESET} and archive its configurations? [y/N]: "
 	read -r -n 1 -e confirm
 	if [[ "$confirm" =~ ^[yY] ]]; then
 		if ! sudo pacman -Rns "${packages[@]}" --noconfirm; then
 			echo -e " ${BRED}Failed to remove $selected. Configuration files were retained.${RESET}"
 			return 1
 		fi
-		local _dir
+		local _dir backup
+		backup="${XDG_STATE_HOME:-$HOME/.local/state}/4ndr0pac"
+		mkdir -p -- "$backup"
+		backup="$(mktemp -d "$backup/desktop-configs.XXXXXXXX")"
 		for _dir in "${config_dirs[@]}"; do
-			if [[ -e "$_dir" ]]; then rm -rf "$_dir"; fi
+			if [[ -e "$_dir" || -L "$_dir" ]]; then
+				mkdir -p -- "$backup/$(dirname "${_dir#"$HOME"/}")"
+				mv -- "$_dir" "$backup/${_dir#"$HOME"/}"
+			fi
 		done
-		if ! sudo paccache -rk0 2>/dev/null; then
-			echo -e " ${BRED}Final package-cache purge failed.${RESET}"
-			return 1
-		fi
+		printf 'Configuration backup: %s\n' "$backup"
 	fi
 }
 
@@ -1822,31 +1611,36 @@ func_menu() {
 # CLEANUP
 # ==============================================================================
 4ndr0pac_clean() {
-	# v1.6: the old glob '4ndr0pac_*' matched nothing (mktemp files use hyphens).
 	local cleanup_rc=0
-	if rm -rf /tmp/4ndr0pac* 2>/dev/null; then
-		4ndr0pac_tty_clean
+	if rm -rf -- "$WORK_DIR"; then
+		return 0
 	else
 		cleanup_rc=$?
-		echo -e " ${BRED}Failed to remove temporary 4ndr0pac artifacts.${RESET}" >&2
+		printf 'Failed to remove owned temporary directory: %s\n' "$WORK_DIR" >&2
+		return "$cleanup_rc"
 	fi
-	return "$cleanup_rc"
 }
 
-original_rc=0
-cleanup_rc=0
-trap 'original_rc=$?; if 4ndr0pac_clean; then exit "$original_rc"; else cleanup_rc=$?; exit "$cleanup_rc"; fi' EXIT
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+detect_aur_helper
+
+# Each invocation owns exactly one private directory; never sweep shared prefixes.
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/4ndr0pac.XXXXXXXX")"
+readonly WORK_DIR
+trap 'original_rc=$?; if 4ndr0pac_clean; then exit "$original_rc"; else cleanup_rc=$?; (( original_rc != 0 )) && exit "$original_rc"; exit "$cleanup_rc"; fi' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # ==============================================================================
 # CLI ARGUMENT DISPATCH
 # ==============================================================================
-# v1.6: 'flag=' / '--flag=' tokens are collected from ANYWHERE in the argument
+# flag= / --flag= tokens are collected before the directive in the argument
 # list into argument_flag (comma-separated values allowed). The old code set
 # the variable and then 'exec "$0" ...' — exec replaces the process image, so
 # the flag was always silently lost.
 _pre_args=()
 for _a in "$@"; do
-	if [[ "$_a" == flag=* || "$_a" == --flag=* ]]; then
+	if (( ${#_pre_args[@]} == 0 )) && [[ "$_a" == flag=* || "$_a" == --flag=* ]]; then
 		_v="${_a#*flag=}"
 		if [[ -n "$_v" ]]; then
 			IFS=',' read -r -a _fl <<<"$_v"
@@ -1865,6 +1659,7 @@ if [[ $# -gt 0 ]]; then
 	key="${key##-}"
 	shift
 	argument_input="${*:-}"
+	argument_args=("$@")
 
 	case "$key" in
 	1 | u | update) func_u ;;
@@ -1892,11 +1687,11 @@ if [[ $# -gt 0 ]]; then
 	y | remove-de | de) func_remove_de ;;
 	h | help) func_help ;;
 	s | analyze | health) func_analyze ;;
-	version) echo -e " 4ndr0pac backend v1.6.0 (bash) — frontend: 4ndr0pac (python) v1.6.0" ;;
+	version) echo -e " 4ndr0pac backend v1.6.2 (bash) — frontend: 4ndr0pac (python) v1.6.2" ;;
 	diff) func_diff ;;
 	*)
-		echo -e " ${BRED}Unknown option: $key. Press ENTER to start 4ndr0pac UI.${RESET}"
-		read -r || true
+		printf 'Unknown option: %s\n' "$key" >&2
+		exit 2
 		;;
 	esac
 	exit $?
@@ -1911,43 +1706,19 @@ main_loop() {
 		func_menu
 		read -r choice || exit $(($? > 128 ? $? : 0))
 
-		# v1.6: a failing directive no longer kills the interactive session
-		# (the one-shot CLI path used by the frontend stays fail-fast).
 		case "$choice" in
-		1 | u | U) func_u ;;
-		2 | m | M) func_m ;;
-		3 | i | I) func_i ;;
-		4 | a | A) func_a ;;
-		5 | r | R) func_r ;;
-		6 | l | L) func_l ;;
-		7 | tree) func_t ;;
-		8 | v | V) func_v ;;
-		9 | e | E) func_e ;;
-		b | B) func_b ;;
-		z | Z) func_fix ;;
-		x | X) func_ls ;;
-		w | W) func_ua ;;
-		n | N) func_la ;;
-		d | D) func_d ;;
-		p | P) func_info ;;
-		f | F) func_f ;;
-		o | O) func_fo ;;
-		c | C) func_cachyos ;;
-		g | G) func_chaotic ;;
-		k | K) func_cleanup ;;
-		t | T) func_topgrade ;;
-		y | Y) func_remove_de ;;
-		h | H) func_help ;;
-		s | S) func_analyze ;;
-		0 | q | Q) exit 0 ;;
-		*)
-			echo -e " ${BRED} Invalid Option ${RESET}"
-			sleep 1
-			;;
-		esac || echo -e " ${BRED}Directive exited with an error — returning to menu (see messages above).${RESET}"
+			0|q|Q) return 0 ;;
+		esac
+		local rc=0
+		if bash "$BACKEND_PATH" "$choice"; then
+			printf 'Task complete.\n'
+		else
+			rc=$?
+			printf 'Task failed (exit %s); returning to menu.\n' "$rc" >&2
+		fi
 
 		if [[ "$choice" != "0" && "$choice" != "q" && "$choice" != "Q" ]]; then
-			echo -n -e "${CYAN}Task Complete. Press ENTER for Menu...${RESET}"
+			echo -n -e "${CYAN}Press ENTER for Menu...${RESET}"
 			read -r || true
 		fi
 	done
