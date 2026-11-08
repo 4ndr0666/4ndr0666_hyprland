@@ -165,5 +165,16 @@ exit "${PACMAN_RC:-0}"''')
         p=self.function('WORK_DIR="$HOME"; result=(); _query_orphans result')
         self.assertEqual(p.returncode,1,p.stderr); self.assertIn('database unavailable',p.stderr)
 
+    def test_report_never_turns_provider_failure_into_zero(self):
+        self.shim('checkupdates', 'echo "mirror unavailable" >&2; exit 1')
+        p=self.function('WORK_DIR="$HOME"; _report_count Updates 2 checkupdates')
+        self.assertEqual(p.returncode,1)
+        self.assertIn('unavailable (exit 1)',p.stdout)
+        self.assertNotIn('Updates: 0',p.stdout)
+        self.shim('checkupdates','exit 2')
+        p=self.function('WORK_DIR="$HOME"; _report_count Updates 2 checkupdates')
+        self.assertEqual(p.returncode,0)
+        self.assertIn('Updates: 0',p.stdout)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

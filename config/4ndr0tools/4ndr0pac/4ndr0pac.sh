@@ -1459,77 +1459,66 @@ func_remove_de() {
 # ==============================================================================
 # FUNC_ANALYZE — v1.6: Read-Only System Health Report (directive 's')
 # ==============================================================================
+_report_count() {
+	local label="$1" empty_rc="$2" output rc
+	shift 2
+	if output="$("$@" 2>"$WORK_DIR/report.err")"; then
+		if [[ -z "$output" ]]; then printf '%s: 0\n' "$label"
+		else printf '%s: %s\n' "$label" "$(printf '%s\n' "$output" | wc -l)"; fi
+		return 0
+	else
+		rc=$?
+	fi
+	if (( rc == empty_rc )) && [[ -z "$output" && ! -s "$WORK_DIR/report.err" ]]; then
+		printf '%s: 0\n' "$label"
+		return 0
+	fi
+	printf '%s: unavailable (exit %s)\n' "$label" "$rc"
+	cat "$WORK_DIR/report.err" >&2
+	return "$rc"
+}
+
 func_analyze() {
 	4ndr0pac_tty_clean
-	echo -e " ${BOLD}${CYAN}--- 4ndr0pac: SYSTEM HEALTH ANALYSIS (read-only) ---${RESET}"
-	echo -e " ${CYAN}Nothing is installed, removed, or modified by this directive.${RESET}"
-	echo ""
-
-	if command -v checkupdates &>/dev/null; then
-		local updates=()
-		mapfile -t updates < <(checkupdates 2>/dev/null || true)
-		echo -e " Pending repo updates:  ${BOLD}${#updates[@]}${RESET}"
+	printf '4ndr0pac: SYSTEM HEALTH ANALYSIS (no package transactions)\n'
+	local failed=0 dbpath logpath output
+	if command -v checkupdates >/dev/null 2>&1; then
+		_report_count 'Pending repo updates' 2 checkupdates || failed=1
 	else
-		echo -e " Pending repo updates:  ${BOLD}unknown${RESET} ${CYAN}(checkupdates from pacman-contrib not installed)${RESET}"
+		printf 'Pending repo updates: unavailable (install pacman-contrib)\n'
 	fi
-
-	if command -v pacman &>/dev/null; then
-		echo -e " Installed packages:    $(pacman -Qq 2>/dev/null | wc -l)"
-		echo -e " AUR/foreign packages:  $(pacman -Qqm 2>/dev/null | wc -l || true)"
-		local orphan_count
-		orphan_count="$(pacman -Qqdt 2>/dev/null | wc -l || true)"
-		if ((orphan_count > 0)); then
-			echo -e " Orphaned packages:     ${BRED}${orphan_count}${RESET} (removable via Maintain/Cleanup)"
+	_report_count 'Installed packages' -1 pacman -Qq || failed=1
+	_report_count 'AUR/foreign packages' 1 pacman -Qqm || failed=1
+	_report_count 'Orphaned packages' 1 pacman -Qtdq || failed=1
+	if dbpath="$(pacman-conf DBPath)"; then
+		if [[ -e "${dbpath%/}/db.lck" ]]; then
+			printf 'Pacman database lock: present; preserved\n'
 		else
-			echo -e " Orphaned packages:     0"
+			printf 'Pacman database lock: absent\n'
 		fi
+	else
+		printf 'Pacman database path: unavailable\n'; failed=1
 	fi
-
-	local dbpath
-	if ! dbpath="$(awk -F '=' '/^DBPath/ {gsub(" ","",$2); print $2}' /etc/pacman.conf)"; then
-		echo -e " ${BRED}Failed to read DBPath from /etc/pacman.conf.${RESET}"
-		return 1
+	if command -v systemctl >/dev/null 2>&1; then
+		_report_count 'Failed systemd units' -1 systemctl list-units --state=failed --no-legend --no-pager || failed=1
 	fi
-	dbpath="${dbpath:-/var/lib/pacman/}"
-	if [[ -f "${dbpath}db.lck" ]]; then
-		echo -e " Pacman db lock:        ${BRED}present${RESET} ${CYAN}(only remove it when pacman is not running)${RESET}"
+	printf '\nDisk usage:\n'
+	if output="$(df -h / /boot /home /var 2>&1)"; then
+		printf '%s\n' "$output" | awk '!seen[$1]++'
+	else
+		printf 'Disk usage incomplete:\n%s\n' "$output"; failed=1
 	fi
-
-	if command -v systemctl &>/dev/null; then
-		local failed_count
-		failed_count="$(LC_ALL=C systemctl list-units --state=failed --no-legend 2>/dev/null | wc -l || true)"
-		if ((failed_count > 0)); then
-			echo -e " Failed systemd units:  ${BRED}${failed_count}${RESET}"
-			LC_ALL=C systemctl list-units --state=failed --no-legend 2>/dev/null | head -n 10
-		else
-			echo -e " Failed systemd units:  0"
-		fi
+	printf '\nPackage cache and journal footprint:\n'
+	du -sh /var/cache/pacman/pkg || { printf 'Package cache footprint unavailable\n'; failed=1; }
+	if command -v journalctl >/dev/null 2>&1; then
+		journalctl --disk-usage || { printf 'Journal footprint unavailable\n'; failed=1; }
 	fi
-
-	if command -v df &>/dev/null; then
-		echo ""
-		echo -e " ${CYAN}Disk usage (key filesystems):${RESET}"
-		df -h / /boot /home /var 2>/dev/null | awk '!seen[$1]++' || df -h / 2>/dev/null || true
+	if logpath="$(pacman-conf LogFile)" && output="$(tail -n 1 -- "$logpath")"; then
+		printf 'Last pacman log entry: %s\n' "$output"
+	else
+		printf 'Last pacman log entry: unavailable\n'; failed=1
 	fi
-
-	echo ""
-	echo -e " ${CYAN}Cache & journal footprint:${RESET}"
-	du -sh /var/cache/pacman/pkg 2>/dev/null || true
-	if command -v journalctl &>/dev/null; then
-		journalctl --disk-usage 2>/dev/null || true
-	fi
-
-	local logpath
-	if ! logpath="$(awk -F '=' '/^LogFile/ {gsub(" ","",$2); print $2}' /etc/pacman.conf)"; then
-		echo -e " ${BRED}Failed to read LogFile from /etc/pacman.conf.${RESET}"
-		return 1
-	fi
-	logpath="${logpath:-/var/log/pacman.log}"
-	if [[ -f "$logpath" ]]; then
-		echo ""
-		echo -e " Last pacman transaction: ${BOLD}$(tail -n 1 "$logpath" | awk -F'[][]' '{print $2}')${RESET}"
-	fi
-	echo ""
+	return "$failed"
 }
 
 # ==============================================================================
