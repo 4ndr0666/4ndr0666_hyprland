@@ -190,6 +190,9 @@ class RollbackContracts(unittest.TestCase):
                          lambda p:('example','1.9-1' if p=='z-cache' else '1.8-1'))
         self.assertEqual(plan['install'],['z-cache'])
         self.assertEqual(plan['remove'],[])
+        repeat=m.make_plan(history,[0],{'example':'1.9-1'},[],lambda p:None)
+        self.assertEqual(repeat['install'],[])
+        self.assertEqual(repeat['remove'],[])
 
     def test_missing_cache_blocks_entire_mixed_plan(self):
         m=self.module

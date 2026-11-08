@@ -51,7 +51,7 @@ def desired_states(history, selected, installed):
         for left, right in zip(chosen, chosen[1:]):
             if left['after'] != right['before']:
                 raise ValueError(f'{package}: discontinuous package history')
-        if installed.get(package) != chosen[-1]['after']:
+        if installed.get(package) not in {chosen[-1]['after'], chosen[0]['before']}:
             raise ValueError(f'{package}: installed state differs from the selected history')
         desired[package] = chosen[0]['before']
     return desired
