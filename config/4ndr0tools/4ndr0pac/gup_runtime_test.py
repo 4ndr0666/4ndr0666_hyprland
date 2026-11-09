@@ -229,5 +229,83 @@ class RollbackContracts(unittest.TestCase):
         self.assertEqual(m.desired_states(history,[0,1,2,3],{'a':'1','c':'3','d':'5'}),
                          {'a':None,'b':'2','c':'4','d':'5'})
 
+class RepositoryContracts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('repos',ROOT/'repository_setup.py')
+        cls.module=importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.module)
+
+    def test_repository_configuration_preserves_other_sections_and_repeats(self):
+        m=self.module
+        original='# user comment\n[options]\nSigLevel = Required DatabaseOptional\n[core]\nInclude = /etc/pacman.d/mirrorlist\n'
+        for provider in ['chaotic','cachyos']:
+            result=m.configure(original,provider,'add')
+            self.assertIn('SigLevel = Required DatabaseOptional',result)
+            self.assertIn('[core]\nInclude = /etc/pacman.d/mirrorlist',result)
+            self.assertEqual(m.configure(result,provider,'add'),result)
+            removed=m.configure(result,provider,'remove')
+            self.assertNotIn('[chaotic-aur]',removed); self.assertNotIn('[cachyos]',removed)
+            self.assertIn('[core]',removed)
+            self.assertEqual(m.configure(removed,provider,'remove'),removed)
+
+    def test_comments_are_not_active_repositories(self):
+        text='[options]\n# [chaotic-aur]\n[core]\n'
+        self.assertIn('\n[chaotic-aur]\n',self.module.configure(text,'chaotic','add'))
+
+    def test_full_fingerprint_parser_ignores_subkeys_and_requires_primary(self):
+        value='pub:::::::::\nfpr:::::::::PRIMARY:\nsub:::::::::\nfpr:::::::::SUBKEY:\n'
+        self.assertEqual(self.module.primary_fingerprints(value),['PRIMARY'])
+
+    def test_unrelated_concurrent_config_change_is_preserved(self):
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t)/'pacman.conf';p.write_bytes(b'original');st=p.stat();p.write_bytes(b'other writer')
+            with self.assertRaisesRegex(RuntimeError,'changed concurrently'):
+                self.module.restore_if_unchanged(p,b'candidate',b'original',st)
+            self.assertEqual(p.read_bytes(),b'other writer')
+
+    def test_configuration_failure_restores_bytes_and_records_package_boundary(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        m=self.module
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);conf=root/'pacman.conf';initial=b'[options]\n[chaotic-aur]\nInclude = /fake\n[core]\n'
+            conf.write_bytes(initial);conf.chmod(0o640)
+            with patch.object(m,'run',return_value=SimpleNamespace(stdout='')),patch.object(m.subprocess,'run',return_value=SimpleNamespace(returncode=37)):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    m.transaction('chaotic','remove',conf,root/'state')
+            self.assertEqual(conf.read_bytes(),initial)
+            self.assertEqual(conf.stat().st_mode & 0o777,0o640)
+            journal=json.loads(next((root/'state').glob('*/journal.json')).read_text())
+            self.assertEqual(journal['status'],'FAILED');self.assertTrue(journal['config_restored'])
+            self.assertTrue(journal['package_changes_may_remain'])
+            self.assertEqual(journal['commands'][0]['exit'],37)
+
+    def test_wrong_key_stops_before_import(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        m=self.module
+        with patch.object(m,'run',return_value=SimpleNamespace(stdout='pub:::::::::\nfpr:::::::::WRONG:\n')) as calls:
+            with self.assertRaisesRegex(RuntimeError,'fingerprint'):
+                m.verify_key(Path('/key'),Path('/private'),m.FINGERPRINTS['chaotic'])
+            self.assertEqual(calls.call_count,1)
+
+    def test_rename_followed_by_failure_still_restores_configuration(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        m=self.module
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);conf=root/'pacman.conf';initial=b'[options]\n[chaotic-aur]\nInclude = /fake\n[core]\n';conf.write_bytes(initial)
+            real=m.atomic_replace;count=0
+            def interrupted(*args):
+                nonlocal count
+                count+=1;real(*args)
+                if count==1:raise OSError('directory fsync failed after rename')
+            with patch.object(m,'run',return_value=SimpleNamespace(stdout='')),patch.object(m,'atomic_replace',side_effect=interrupted):
+                with self.assertRaises(OSError):m.transaction('chaotic','remove',conf,root/'state')
+            self.assertEqual(conf.read_bytes(),initial)
+            journal=json.loads(next((root/'state').glob('*/journal.json')).read_text())
+            self.assertTrue(journal['config_restored'])
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

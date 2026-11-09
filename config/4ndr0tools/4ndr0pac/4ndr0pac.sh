@@ -984,23 +984,9 @@ func_cachyos() {
 	}
 
 	_cachyos_run_script() {
-		local action="${1:---add}"
-		local tmpdir
-		tmpdir="$(mktemp -d "$WORK_DIR/cachyos.XXXXXXXX")"
-		trap 'sudo rm -rf "${tmpdir}"' RETURN
-		echo -e " ${CYAN}Downloading CachyOS repo installer...${RESET}"
-		if ! curl --fail --location https://mirror.cachyos.org/cachyos-repo.tar.xz -o "${tmpdir}/cachyos-repo.tar.xz"; then
-			echo -e " ${BRED}Download failed. Check your internet connection.${RESET}"
-			return 1
-		fi
-		echo -e " ${CYAN}Extracting...${RESET}"
-		tar -xf "${tmpdir}/cachyos-repo.tar.xz" -C "${tmpdir}"
-		echo -e " ${CYAN}Running cachyos-repo.sh ${action}...${RESET}"
-		if [[ "$action" == "--remove" ]]; then
-			sudo bash "${tmpdir}/cachyos-repo/cachyos-repo.sh" --remove
-		else
-			sudo bash "${tmpdir}/cachyos-repo/cachyos-repo.sh"
-		fi
+		local action=add
+		[[ "${1:---add}" == --remove ]] && action=remove
+		sudo python3 "$(dirname "$BACKEND_PATH")/repository_setup.py" cachyos "$action"
 	}
 
 	_cachyos_setup_repos() {
@@ -1098,36 +1084,7 @@ func_cachyos() {
 # ==============================================================================
 func_chaotic() {
 	[[ "$(uname -m)" == x86_64 ]] || { printf "This repository workflow supports x86_64 only.\n" >&2; return 2; }
-	if grep -q '\[chaotic-aur\]' /etc/pacman.conf 2>/dev/null; then
-		echo -e " ${BOLD}Chaotic-AUR repository is already installed.${RESET}"
-		return 0
-	fi
-	echo -e " ${CYAN}Installing Chaotic-AUR repository...${RESET}"
-	# v1.6: fail fast with a clean message instead of a confusing cascade.
-	sudo pacman-key --recv-key 3056513887B78AEB --keyserver keyserver.ubuntu.com ||
-		{
-			echo -e " ${BRED}Failed to fetch the Chaotic-AUR signing key (keyserver unreachable?). Aborting — nothing was changed.${RESET}"
-			return 1
-		}
-	sudo pacman-key --lsign-key 3056513887B78AEB ||
-		{
-			echo -e " ${BRED}Failed to locally sign the Chaotic-AUR key. Aborting — nothing was changed.${RESET}"
-			return 1
-		}
-	sudo pacman -U --noconfirm 'https://cdn-mirror.chaotic.cx/chaotic-aur/chaotic-keyring.pkg.tar.zst' ||
-		{
-			echo -e " ${BRED}Failed to install chaotic-keyring. Aborting — /etc/pacman.conf was NOT modified.${RESET}"
-			return 1
-		}
-	sudo pacman -U --noconfirm 'https://cdn-mirror.chaotic.cx/chaotic-aur/chaotic-mirrorlist.pkg.tar.zst' ||
-		{
-			echo -e " ${BRED}Failed to install chaotic-mirrorlist. Aborting — /etc/pacman.conf was NOT modified.${RESET}"
-			return 1
-		}
-	printf "\n[chaotic-aur]\nInclude = /etc/pacman.d/chaotic-mirrorlist\n" | sudo tee -a /etc/pacman.conf >/dev/null
-	sudo pacman -Syu --noconfirm
-	echo -e " ${BOLD}Chaotic-AUR repository installed and enabled.${RESET}"
-	echo ""
+	sudo python3 "$(dirname "$BACKEND_PATH")/repository_setup.py" chaotic add
 }
 
 # ==============================================================================

@@ -7,8 +7,8 @@
 | Signed recovery, lock preservation, ARM mirror separation | Mitigated; fake-provider tested | Controlled Arch/ARM integration tests, including valid trust-anchor recovery |
 | Installer ownership, rollback, repeat, private harness | Mitigated; filesystem fixtures tested | Target installation acceptance |
 | Cache rollback | Mitigated; planner tested | Exact metadata/history/current-state checks and complete plan validation implemented. Native transaction and interruption tests remain pending; mixed install/remove plans explicitly record partial failure. |
-| CachyOS bootstrap | OPEN | Remote archive is not independently pinned; root execution and extraction require further mitigation. Do not use this workflow yet |
-| Chaotic repository bootstrap | OPEN | Full key fingerprint, architecture support and transactional restoration require validation |
+| CachyOS bootstrap | Source mitigation implemented; acceptance pending | Local signed-package transaction helper replaces remote script execution. Full trust-anchor provenance, real provider execution, kernel/GRUB recovery and interrupted package recovery remain pending. |
+| Chaotic repository bootstrap | Source mitigation implemented; acceptance pending | Full fingerprint and isolated signature verification, architecture guard, serialized configuration updates and restoration tests implemented. Independent fingerprint provenance and native package/keyring recovery remain pending. |
 | Analysis report | Mitigated; provider failure tested | Unavailable diagnostics remain visible and produce nonzero status. Native provider acceptance pending. |
 | Ancillary selection paths and pamac translation | OPEN | Full provider/flag matrix and retry-picker failure coverage |
 | Native package, firmware, bootloader and cleanup operations | PENDING | Disposable Arch test system and live acceptance; no cloud test establishes these |
