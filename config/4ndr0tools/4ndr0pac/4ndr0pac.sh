@@ -42,18 +42,27 @@ aur_exec() {
 	case "$AUR_Helper" in
 	paru) cmd=("$AUR_Helper" "${argument_flag[@]}" --sudoloop "$@" --color always) ;;
 	pamac)
-		# v1.6: translate pacman-style flags — pamac has its own subcommands
-		# (the old code sent 'pamac -S pkg', which always fails).
-		local sub=(install)
-		case "$1" in
-		-Syu | -Syuu) sub=(update -a) ;;
-		-Ss*) sub=(search) ;;
-		-Si*) sub=(info) ;;
-		-S*) sub=(install) ;;
-		-R*) sub=(remove) ;;
-		*) sub=("$1") ;;
+		local operation="$1" token
+		shift
+		local options=() packages=() literal=false
+		for token in "${argument_flag[@]}" "$@"; do
+			if [[ "$literal" == true ]]; then packages+=("$token"); continue; fi
+			case "$token" in
+				--) literal=true ;;
+				--noconfirm|--no-confirm) options+=(--no-confirm) ;;
+				--needed) options+=(--no-reinstall) ;;
+				--*) printf 'Unsupported pamac option: %s\n' "$token" >&2; return 2 ;;
+				*) packages+=("$token") ;;
+			esac
+		done
+		case "$operation" in
+			-Syu|-Syuu) cmd=(pamac upgrade --aur "${options[@]}" "${packages[@]}") ;;
+			-S) cmd=(pamac install "${options[@]}" -- "${packages[@]}") ;;
+			-Ss) cmd=(pamac search --aur "${options[@]}" -- "${packages[@]}") ;;
+			-Si) cmd=(pamac info --aur "${options[@]}" -- "${packages[@]}") ;;
+			-R|-Rns) cmd=(pamac remove "${options[@]}" -- "${packages[@]}") ;;
+			*) printf 'Unsupported pamac operation: %s\n' "$operation" >&2; return 2 ;;
 		esac
-		cmd=("$AUR_Helper" "${argument_flag[@]}" "${sub[@]}" "${@:2}")
 		;;
 	pacman) cmd=(sudo pacman "${argument_flag[@]}" "$@" --color always) ;;
 	*) cmd=("$AUR_Helper" "${argument_flag[@]}" "$@" --color always) ;;
@@ -378,7 +387,11 @@ func_i() {
 func_a() {
 	[[ "$AUR_Helper" != pacman ]] || { printf "No AUR helper installed.\n" >&2; return 1; }
 	if (( ${#argument_args[@]} )); then
-		aur_exec -S -- "${argument_args[@]}"
+		if [[ "$AUR_Helper" == pamac ]]; then
+			pamac build -- "${argument_args[@]}"
+		else
+			aur_exec -S -- "${argument_args[@]}"
+		fi
 		return
 	fi
 	_need fzf "Install 'fzf' (community repo) for interactive package selection." || return 1
@@ -481,12 +494,18 @@ func_r() {
 			local pkg_backup=("${pkgs[@]}")
 			while [[ ${#pkg_backup[@]} -gt 0 ]]; do
 				local retry_pkgs=()
-				mapfile -t retry_pkgs < <(printf '%s\n' "${pkg_backup[@]}" | fzf \
+				if selection="$(printf '%s\n' "${pkg_backup[@]}" | fzf \
 					--multi \
 					--reverse \
 					--prompt="[Retry Remove] > " \
 					--preview 'pacman -Qi {} 2>/dev/null || echo "Not installed."' \
-					--preview-window=right:60%:wrap)
+					--preview-window=right:60%:wrap)"; then
+					[[ -z "$selection" ]] || mapfile -t retry_pkgs <<< "$selection"
+				else
+					selection_rc=$?
+					(( selection_rc == 1 || selection_rc == 130 )) && return 0
+					return "$selection_rc"
+				fi
 
 				if [[ ${#retry_pkgs[@]} -eq 0 ]]; then
 					break

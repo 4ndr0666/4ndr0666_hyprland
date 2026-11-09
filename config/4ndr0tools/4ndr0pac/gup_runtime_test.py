@@ -187,6 +187,30 @@ exit "${PACMAN_RC:-0}"''')
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertEqual(self.calls().strip(),'-S -- flag=literal')
 
+    def test_helper_provider_matrix_preserves_arguments_and_exit(self):
+        for helper in ['yay','paru','pikaur','aurman','pakku','trizen','pacaur','pamac']:
+            self.shim(helper,'printf "%s\\n" "$*" > "$CALL_LOG"; exit 38')
+            p=self.function(f'AUR_Helper={helper}; aur_exec -S -- "a package"')
+            self.assertEqual(p.returncode,38,p.stderr)
+            self.assertIn('a package',self.calls())
+            if helper=='pamac':self.assertEqual(self.calls().strip(),'install -- a package')
+
+    def test_pamac_translates_flags_and_rejects_unknown_options(self):
+        self.shim('pamac','printf "%s\\n" "$*" > "$CALL_LOG"')
+        p=self.function('AUR_Helper=pamac; argument_flag=(--noconfirm --needed); aur_exec -S pkg')
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(self.calls().strip(),'install --no-confirm --no-reinstall -- pkg')
+        self.log.unlink()
+        p=self.function('AUR_Helper=pamac; argument_flag=(--invalid-option); aur_exec -S pkg')
+        self.assertEqual(p.returncode,2);self.assertEqual(self.calls(),'')
+
+    def test_failed_retry_picker_cannot_remove_partial_output(self):
+        self.shim('pacman','if [[ "${1:-}" == -Qq ]]; then echo example; exit 0; fi; echo "remove" >> "$CALL_LOG"; exit 42')
+        self.shim('fzf', 'if [[ -e "$HOME/picked" ]]; then echo example; exit 79; fi; touch "$HOME/picked"; cat')
+        p=self.backend('r',input='1\n')
+        self.assertEqual(p.returncode,79,p.stderr)
+        self.assertEqual(self.calls().splitlines(),['remove'])
+
 class RollbackContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
