@@ -83,9 +83,12 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(rc,0);self.assertEqual(result['status'],'ALREADY_INSTALLED_ACCEPTANCE_PENDING')
         self.assertEqual(before,{n:(os.readlink(self.home/'.local/bin'/n),(self.home/'.local/bin'/n).lstat().st_ino) for n in builder.ALIASES})
     def test_builder_refuses_unreviewed_existing_alias(self):
+        self.install()
+        for name in builder.FILES:
+            self.report['files'][name.removeprefix('.config/')]={'exists':True,'symlink':False,'sha256':sha((self.home/name).read_bytes())}
         target=str(self.home/'.config/4ndr0tools/4ndr0pac/4ndr0pac')
-        original={'path':str(self.home/'.local/bin/4ndr0pac'),'exists':True,'symlink':True,'executable':True,'link_target':target,'sha256':'0'*64}
-        for changes in [{'symlink':False},{'link_target':'/foreign/tool'},{'sha256':'1'*64},{'exists':False}]:
+        original={'path':str(self.home/'.local/bin/4ndr0pac'),'exists':True,'symlink':True,'executable':True,'link_target':target,'sha256':sha((self.home/'.local/bin/4ndr0pac').read_bytes())}
+        for changes in [{'symlink':False},{'link_target':'/foreign/tool'},{'sha256':'1'*64},{'exists':False},{'executable':False}]:
             row={**original,**changes};self.report['files']['local-bin/4ndr0pac']=row
             with mock.patch.object(builder,'ROOT',self.repository):
                 with self.assertRaisesRegex(ValueError,'existing command'):builder.build(self.report,self.tip,self.base/'must-not-build.py')
