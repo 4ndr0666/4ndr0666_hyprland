@@ -47,3 +47,41 @@ Native acceptance remains pending until actual target state and the installed
 candidate's behavior are reconciled. Existing dark/light retirement, manual theme
 and wallpaper choices, night-light, and the Pi/desktop network backend distinction
 are outside these source changes and remain preserved.
+
+## Guarded update for a captured Pi without Git
+
+`scripts/build_hyprland_user_tools_update.py` builds a standalone Python file
+from a collector report and a pinned source commit. Receiver-side Python does
+not need this repository. The builder verifies that existing captured files match
+known repository blobs; it does not convert an arbitrary custom-file hash into
+permission to overwrite that file.
+
+The generated artifact checks host, architecture, user, runtime anchors and every
+destination before modification. It deploys six tool files, replaces only the two
+recognized binding/hint files, and creates the three missing aliases. Unrelated
+files are retained. Each changed file has an intent record and, where applicable,
+a byte/mode-preserving backup. Existing commands, changed destinations, symlink
+parents and hardlinked files cause refusal. A retained interrupted transaction
+requires recovery before another application.
+
+Normal execution performs no package operations. The explicit
+`--install-dependencies` mode first checks the target and configuration baseline,
+then invokes `sudo pacman -Syu --needed` for missing providers. This is a **full
+Arch upgrade**, with pacman's normal transaction review and confirmation; it is
+not a partial database refresh or an unattended `--noconfirm` operation. Declined
+or failed package operations stop before this updater applies its config payload.
+Package effects are separate and cannot be undone by its configuration rollback.
+
+`--plan` is non-mutating for configuration and never installs dependencies. The
+kit prints exact rollback and inside-Hyprland collection commands and retains a
+private installation-evidence archive. Rollback validates every current file
+and backup before restoring; later user edits are preserved by refusing recovery.
+No updater reload, shutdown, process kill, network-owner change, Git operation or
+implicit push is performed. File replacement can still be observed by an already
+running compositor's own filesystem watcher; use the captured TTY for this update
+and then start the normal `start-hyprland` session for graphical acceptance.
+
+Installed byte identities and a passing receiver rehearsal do not certify GUI
+behavior or privileged 4ndr0pac actions. SIGKILL/power loss can leave staging or
+partial state; the durable journal, retained backups and observed filesystem state
+are the recovery authority, not a promise that every trap always runs.
