@@ -42,7 +42,7 @@ the historical UI, completion, history, theme and non-TTY fallback while keeping
 the newer confirmation mapping and one-shot safety path. Historical hashes above
 identify supplied baselines, not revised file hashes.
 
-python-prompt-toolkit is declared in the canonical package manifest. The tools
+python-prompt_toolkit is declared in the canonical package manifest. The tools
 root is included in the normal configuration copy workflow. An existing Pi
 installation still needs its own native evidence; copying these sources into Git
 does not establish installed command availability. `4ndr0pac`, `wl-media`, and

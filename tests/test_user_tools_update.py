@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import shlex
 import socket
 import subprocess
 import tempfile
@@ -81,6 +82,39 @@ class UpdateTests(unittest.TestCase):
         with mock.patch.object(runtime,'missing_dependencies',return_value=['mpv','notify-send']),mock.patch.object(runtime.sys.stdin,'isatty',return_value=True),mock.patch.object(runtime.subprocess,'run',side_effect=run):
             runtime.install_dependencies(self.config,self.home,self.state)
         self.assertEqual(observed,[['sudo','pacman','-Syu','--needed','libnotify','mpv']]);self.assert_original()
+    def test_arch_prompt_toolkit_detection_uses_official_package_name(self):
+        with mock.patch.object(runtime.shutil,'which',return_value='/fixture/tool'),mock.patch('importlib.util.find_spec',return_value=None):
+            self.assertEqual(runtime.missing_dependencies(),['python-prompt_toolkit'])
+        manifest=subprocess.check_output(['bash','-c','source "$1"; printf "%s\\n" "${CORE_PACKAGES[@]}"','manifest',str(ROOT/'install-scripts/core/package-manifest.sh')],text=True,timeout=15).splitlines()
+        self.assertIn('python-prompt_toolkit',manifest)
+        self.assertNotIn('python-prompt-toolkit',manifest)
+    def test_dependency_hint_lists_exact_detected_providers(self):
+        with mock.patch.object(runtime,'missing_dependencies',return_value=['lf','notify-send','python-prompt_toolkit']):
+            result,rc=runtime.install(self.config,self.home,self.state,self.script)
+        self.assertEqual(rc,3)
+        self.assertEqual(shlex.split(result['package_command']),['sudo','pacman','-Syu','--needed','lf','libnotify','python-prompt_toolkit'])
+        self.assert_original()
+    def test_package_identity_and_retry_preserve_failed_dependency_record(self):
+        old=self.state/'dependency-previous.json'
+        old.write_text('{"phase":"PACKAGE_COMMAND_EXITED","exit":1,"argv":["sudo","pacman","-Syu","--needed","python-prompt-toolkit"]}\n')
+        before=old.read_bytes();pending=['mpv','notify-send','python-prompt_toolkit','wofi'];observed=[]
+        actual=runtime.subprocess.run
+        def run(argv,**kwargs):
+            if argv[0]!='sudo':return actual(argv,**kwargs)
+            observed.append(argv)
+            # Independent fixture registry: the hyphenated name is not a package.
+            allowed={'libnotify','mpv','python-prompt_toolkit','wofi'}
+            unknown=set(argv[4:])-allowed
+            if unknown:return subprocess.CompletedProcess(argv,1)
+            pending.clear();return subprocess.CompletedProcess(argv,0)
+        with mock.patch.object(runtime,'missing_dependencies',side_effect=lambda:list(pending)),mock.patch.object(runtime.sys.stdin,'isatty',return_value=True),mock.patch.object(runtime.subprocess,'run',side_effect=run):
+            runtime.install_dependencies(self.config,self.home,self.state)
+            self.assert_original()
+            result,rc=runtime.install(self.config,self.home,self.state,self.script)
+        self.assertEqual(observed,[['sudo','pacman','-Syu','--needed','libnotify','mpv','python-prompt_toolkit','wofi']])
+        self.assertEqual(rc,0);self.assertEqual(result['status'],'INSTALLED_ACCEPTANCE_PENDING')
+        self.assertEqual(old.read_bytes(),before)
+        for target,source in builder.FILES.items():self.assertEqual((self.home/target).read_bytes(),(ROOT/source).read_bytes())
     def test_changed_baseline_prevents_any_package_command(self):
         self.config['host']='wrong-host'
         with mock.patch.object(runtime.subprocess,'run') as calls:

@@ -329,7 +329,7 @@ def interactive(backend: Path, dry: bool = False) -> int:
     elif not HAVE_PTK and sys.stdin.isatty():
         print(
             f"{TH.cyan_muted}prompt_toolkit not installed — using the plain menu "
-            f"(pacman -S python-prompt-toolkit restores fuzzy completion).{TH.reset}\n"
+            f"(sudo pacman -Syu --needed python-prompt_toolkit restores fuzzy completion).{TH.reset}\n"
         )
 
     while True:

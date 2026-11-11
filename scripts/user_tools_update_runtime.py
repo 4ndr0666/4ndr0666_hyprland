@@ -84,8 +84,14 @@ def missing_dependencies():
     missing=[name for name in ['bash','kitty','lf','mpv','wofi','notify-send'] if not shutil.which(name)]
     import importlib.util
     if importlib.util.find_spec('prompt_toolkit') is None:
-        missing.append('python-prompt-toolkit')
+        missing.append('python-prompt_toolkit')
     return missing
+
+
+def dependency_argv(missing):
+    mapping={'notify-send':'libnotify'}
+    packages=sorted({mapping.get(name,name) for name in missing})
+    return ['sudo','pacman','-Syu','--needed',*packages]
 
 
 def prepare(config, home):
@@ -193,7 +199,7 @@ def install(config,home,state_root,script_path,plan_only=False):
     missing=missing_dependencies()
     if missing:
         return {'status':'DEPENDENCIES_REQUIRED','missing':missing,'application':'UNCHANGED',
-                'package_command':'sudo pacman -Syu --needed mpv wofi libnotify python-prompt-toolkit',
+                'package_command':shlex.join(dependency_argv(missing)),
                 'package_scope':'Full Arch upgrade, with the package manager transaction prompt. Config rollback does not undo packages.'},3
     if plan_only:
         return {'status':'PLAN_READY','candidate':config['candidate'],'changed_paths':[r['path'] for r in rows if r['before']!=r['after']], 'application':'UNCHANGED'},0
@@ -277,9 +283,7 @@ def install_dependencies(config,home,state):
     if not missing:return
     if not sys.stdin.isatty():
         raise ValueError('Dependency installation needs an interactive terminal for pacman transaction review')
-    mapping={'notify-send':'libnotify','python-prompt-toolkit':'python-prompt-toolkit'}
-    packages=sorted({mapping.get(name,name) for name in missing})
-    argv=['sudo','pacman','-Syu','--needed',*packages]
+    argv=dependency_argv(missing)
     record_path=state/('dependency-'+os.urandom(6).hex()+'.json')
     record={'phase':'PACKAGE_COMMAND_RUNNING','argv':argv,'exit':None,
             'scope':'Full Arch upgrade; package effects are not rolled back by the config updater.'}

@@ -85,3 +85,12 @@ Installed byte identities and a passing receiver rehearsal do not certify GUI
 behavior or privileged 4ndr0pac actions. SIGKILL/power loss can leave staging or
 partial state; the durable journal, retained backups and observed filesystem state
 are the recovery authority, not a promise that every trap always runs.
+
+Arch/Arch Linux ARM package identities are separate from Python import names:
+`prompt_toolkit` is provided by `python-prompt_toolkit` (underscore), and
+`notify-send` by `libnotify`. The dependency hint and actual transaction share
+one command builder and include only detected missing providers. Failed package
+attempt records are retained; an exited, unsuccessful dependency attempt is not
+an unfinished configuration transaction and does not require erasing update state
+before retry. The guards run again on retry. The canonical fresh-install manifest
+and 4ndr0pac fallback help use the same official package name.
