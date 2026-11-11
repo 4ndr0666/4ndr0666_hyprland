@@ -8,16 +8,24 @@ pair and installer exactly match scr commit fa7320319676dbc690e89f25b8bae0dbb0af
 - 4ndr0pac.sh SHA256 54107c7224f259f0124d735c4c2fabfcceb21866492f2f45a3e8e3a70edc8474
 - install.sh SHA256 bb368a4207089d7d74a06ac4d318abe67ff8fb2d56ef39d707ac435d2ae36a54
 
-The supplied install.sh targets /opt and /usr/local/bin, requires root and
-references validation files not supplied in this import. It is preserved as
-supplied installation-source material, not invoked by the Hyprland workflow.
-The configuration-owned payload needs a separate user-local deployment path.
+The current standalone installer supports user-local and privileged locations,
+but the Hyprland workflow does not invoke it or any package-manager action.
+Normal copy/install/upgrade deploys these configuration-owned sources, then
+`scripts/deploy_user_tools.py` connects missing user-local launch names. Existing
+commands remain untouched; unavailable conflicting commands are reported instead
+of overwritten. No global PATH or user preference is changed.
 
 wl-media is the supplied Wofi media selector. wofi_media.sh is the requested
 launch name; deployment must explicitly provide that alias rather than silently
 invent another implementation. Its menu uses desktop-specific media directories
 only when mounted and offers manual directory entry on other machines.
-Dependencies: bash, wofi, socat, jq, mpv, notify-send, find, grep, sort and shuf.
+Dependencies: bash, Python 3, wofi, mpv, notify-send and GNU coreutils/find/grep.
+`media_ipc.py` discovers actual same-user mpv IPC endpoints through Linux /proc,
+preserves complete socket paths, checks SO_PEERCRED and requires an acknowledged
+queue request. It does not start mpv or configure an IPC server by itself; existing
+mpv instances must enable IPC. An unacknowledged request is an unknown outcome,
+so inspect playback before retrying. Playlist writes are staged and empty directories
+are normal results. The exposed modes are directory playback and file browsing.
 Backend actions in 4ndr0pac require their own package-manager dependencies and
 permissions. Frontend tests with a fake backend do not certify those actions.
 
@@ -36,6 +44,9 @@ identify supplied baselines, not revised file hashes.
 
 python-prompt-toolkit is declared in the canonical package manifest. The tools
 root is included in the normal configuration copy workflow. An existing Pi
-installation still needs its explicit user-local tool deployment; copying these
-sources into Git does not establish native command availability. Do not invoke
+installation still needs its own native evidence; copying these sources into Git
+does not establish installed command availability. `4ndr0pac`, `wl-media`, and
+`wofi_media.sh` are linked from ~/.local/bin only when absent. The media alias and
+package-manager alias are called by absolute user-local paths in bindings/hints,
+so start-hyprland does not need a shell-specific PATH modification. Do not invoke
 the preserved system installer automatically.

@@ -5,6 +5,9 @@
 local mainMod = "SUPER"
 local UserScripts = os.getenv("HOME") .. "/.config/hypr/UserScripts"
 local term = _G.user_defaults and _G.user_defaults.term or "kitty"
+-- start-hyprland may inherit a PATH without ~/.local/bin. Use the installed
+-- user-local launch names explicitly, including homes containing spaces.
+local user_bin = os.getenv("HOME") .. "/.local/bin/"
 
 -- Fkeyhints
 hl.bind(mainMod .. " + SHIFT + H", hl.dsp.exec_cmd(UserScripts .. "/Fkeyhints.sh"), { description = "Brave Keybinds" })
@@ -32,14 +35,14 @@ hl.bind(mainMod .. " + SHIFT + F7", hl.dsp.exec_cmd("bash " .. os.getenv("HOME")
 
 -- F8
 hl.bind(mainMod .. " + F8", hl.dsp.exec_cmd("bash 4ndr0service"), { description = "4ndr0service" })
-hl.bind(mainMod .. " + SHIFT + F8", hl.dsp.exec_cmd(term .. " -e 4ndr0pac"), { description = "4ndr0pac" })
+hl.bind(mainMod .. " + SHIFT + F8", hl.dsp.exec_cmd(term .. " -e " .. string.format("%q", user_bin .. "4ndr0pac")), { description = "4ndr0pac" })
 
 -- F9
 hl.bind(mainMod .. " + F9", hl.dsp.exec_cmd(term .. " -e " .. os.getenv("HOME") .. "/.local/bin/torwrap /dev/null 2>&1"), { description = "Torwrap" })
 
 -- F10
 hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("mpv"), { description = "MPV" })
-hl.bind(mainMod .. " + SHIFT + F10", hl.dsp.exec_cmd("wofi_media.sh"), { description = "Wofi Media" })
+hl.bind(mainMod .. " + SHIFT + F10", hl.dsp.exec_cmd(string.format("%q", user_bin .. "wofi_media.sh")), { description = "Wofi Media" })
 
 -- F12
 hl.bind(mainMod .. " + F12", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.local/bin/wl-record >/dev/null 2>&1"), { description = "Wl-record" })

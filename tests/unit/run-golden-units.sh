@@ -49,6 +49,7 @@ TESTS=(
   tests/unit/test-personal-alacritty-launcher.sh
   tests/unit/test-darklight-retirement.sh
   tests/unit/test-lf-hint-alignment.sh
+  tests/unit/test-user-tool-launchers.sh
   tests/unit/test-4ndr0pac-ui.sh
   tests/unit/test-4ndr0pac-audit.sh
   tests/unit/test-wallust-current-wallpaper.sh

@@ -211,10 +211,10 @@ if [ -n "$yad_output" ]; then
 			mpv &
 			;;
 		"wofi_media.sh")
-			wofi_media.sh &
+			"$HOME/.local/bin/wofi_media.sh" &
 			;;
 		"4ndr0pac")
-			kitty -e 4ndr0pac &
+			kitty -e "$HOME/.local/bin/4ndr0pac" &
 			;;
 		"Play With MPV" | "MPV Network Profile")
 			kitty -e mpv --player-operation-mode=pseudo-gui &

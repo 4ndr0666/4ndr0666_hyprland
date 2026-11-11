@@ -23,7 +23,8 @@ set -euo pipefail
 
 # CONSTANTS
 PLAYLIST_DIR="$HOME/.config/mpv/playlists"
-SOCKETS_DIR="/tmp/"
+MEDIA_SCRIPT_ROOT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+IPC_HELPER="$MEDIA_SCRIPT_ROOT/media_ipc.py"
 mkdir -p "$PLAYLIST_DIR"
 
 # Centralized Regex for Media (DRY)
@@ -51,7 +52,7 @@ MEDIA_DIRS=(
 # ==============================================================================
 # 2. Dependency Check
 # ==============================================================================
-for cmd in wofi socat jq mpv; do
+for cmd in wofi python3 mpv; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         notify-send "[Error]" "Missing dependency: $cmd"
         exit 1
@@ -86,36 +87,23 @@ play_media() {
 queue_media() {
     local media="$1"
 
-    if [[ ! -d "$SOCKETS_DIR" ]]; then
-        notify-send "[Error]" "No active mpv instances found (socket directory missing)."
+    local socket_output selected_socket
+    if ! socket_output=$(python3 "$IPC_HELPER" list); then
+        notify-send "[Error]" "Could not inspect mpv IPC endpoints."
         return 1
     fi
-
-    local mpv_socket
-    mpv_socket=$(find "$SOCKETS_DIR" -maxdepth 2 -type s -printf "%f\n" 2>/dev/null)
-
-    if [[ -z "$mpv_socket" ]]; then
-        notify-send "[Error]" "No active mpv instances found."
+    if [[ -z "$socket_output" ]]; then
+        notify-send "[Error]" "No accessible mpv IPC endpoint found for this user."
         return 1
     fi
-
-    local selected_socket
-    selected_socket=$(printf '%s\n' "$mpv_socket" | wofi_prompt "Select mpv instance to queue:")
-
-    if [[ -n "$selected_socket" ]]; then
-        local socket_path="$SOCKETS_DIR/$selected_socket"
-
-        if [[ -S "$socket_path" ]]; then
-            # jq constructs a correctly escaped JSON payload regardless of special
-            # characters (spaces, quotes, backslashes) in the file path.
-            local json_payload
-            json_payload=$(jq -n --arg file "$media" '{command: ["loadfile", $file, "append-play"]}')
-            # Suppress socat's stdout: mpv returns a JSON ACK that we discard.
-            printf '%s\n' "$json_payload" | socat - "$socket_path" >/dev/null 2>&1
-            notify-send "Queued media in mpv instance: $selected_socket"
-        else
-            notify-send "[Error]" "Selected item is not a valid mpv socket."
-        fi
+    # Keep the complete path, including nested runtime directories and spaces.
+    selected_socket=$(printf '%s\n' "$socket_output" | wofi_prompt "Select mpv instance to queue:")
+    [[ -n "$selected_socket" ]] || return 0
+    if python3 "$IPC_HELPER" queue "$selected_socket" "$media"; then
+        notify-send "Queued media in mpv instance: $selected_socket"
+    else
+        notify-send "[Error]" "Queue could not be confirmed; inspect mpv before retrying."
+        return 1
     fi
 }
 
@@ -132,7 +120,7 @@ play_playlist() {
 # ==============================================================================
 # 5. Playlist Generation
 # ==============================================================================
-generate_and_play_playlist() {
+generate_and_play_playlist() (
     local dir="$1"
     local dir_name
     dir_name=$(basename "$dir")
@@ -142,11 +130,21 @@ generate_and_play_playlist() {
     # every run appended a new _1.m3u, _2.m3u … file that was never cleaned up.
     # A fixed name per dir is correct: the playlist reflects the current dir state,
     # not a historical record of prior invocations.
-    local playlist_file="${PLAYLIST_DIR}/${dir_name}_playlist.m3u8"
+    local directory_id
+    directory_id=$(printf '%s' "$(realpath -- "$dir")" | sha256sum)
+    directory_id=${directory_id%% *}
+    local playlist_file="${PLAYLIST_DIR}/${dir_name}_${directory_id:0:16}_playlist.m3u8"
+    local playlist_tmp
+    playlist_tmp=$(mktemp "$PLAYLIST_DIR/.playlist.XXXXXX")
+    trap 'rm -f -- "$playlist_tmp"' EXIT
 
     # Write the playlist. find | grep | sort -V produces a deterministic file;
     # mpv --shuffle (in play_playlist) randomises playback order in memory.
-    find "$dir" -type f | grep -iE "$MEDIA_REGEX" | sort -V > "$playlist_file"
+    if ! find "$dir" -regextype posix-extended -type f -iregex ".*$MEDIA_REGEX" | sort -V > "$playlist_tmp"; then
+        notify-send "[Error]" "Could not scan media directory; previous playlist preserved."
+        return 1
+    fi
+    mv -T -- "$playlist_tmp" "$playlist_file"
 
     if [[ -s "$playlist_file" ]]; then
         play_playlist "$playlist_file"
@@ -154,7 +152,7 @@ generate_and_play_playlist() {
         notify-send "[Error]" "No media found in: $dir"
         rm -f "$playlist_file"
     fi
-}
+)
 
 # ==============================================================================
 # 6. Browse Logic
@@ -279,4 +277,6 @@ main() {
     done
 }
 
-main
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main
+fi
