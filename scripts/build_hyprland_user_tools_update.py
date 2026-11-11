@@ -62,7 +62,17 @@ def build(report,ref,output):
         anchors['.config/'+name]={'kind':'file','sha256':row['sha256']}
     for name in ALIASES:
         row=report['files']['local-bin/'+name]
-        if row['exists'] or row['symlink']:raise ValueError('existing command requires explicit update planning: '+name)
+        if row['exists'] or row['symlink']:
+            path=Path(row.get('path',''))
+            if not path.is_absolute() or path.parts[-3:]!=('.local','bin',name):
+                raise ValueError('existing command path requires explicit review: '+name)
+            home=path.parents[2]
+            source=report['files'][ALIASES[name].removeprefix('.config/')]
+            if not (row['exists'] and row['symlink'] and row.get('executable')
+                    and source['exists'] and not source['symlink']
+                    and row.get('link_target')==str(home/ALIASES[name])
+                    and row.get('sha256')==source.get('sha256')):
+                raise ValueError('existing command differs from canonical alias; preserved: '+name)
     data=json.dumps(payload,sort_keys=True,separators=(',',':')).encode()
     config={'schema_version':1,'candidate':candidate,'baseline_report_sha256':digest(json.dumps(report,sort_keys=True).encode()),
             'host':report['host'],'machine':report['machine'],'uid':report['uid'],

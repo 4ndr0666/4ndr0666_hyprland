@@ -41,7 +41,7 @@ hl.bind(mainMod .. " + SHIFT + F8", hl.dsp.exec_cmd(term .. " -e " .. string.for
 hl.bind(mainMod .. " + F9", hl.dsp.exec_cmd(term .. " -e " .. os.getenv("HOME") .. "/.local/bin/torwrap /dev/null 2>&1"), { description = "Torwrap" })
 
 -- F10
-hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("mpv"), { description = "MPV" })
+hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("mpv --player-operation-mode=pseudo-gui"), { description = "MPV" })
 hl.bind(mainMod .. " + SHIFT + F10", hl.dsp.exec_cmd(string.format("%q", user_bin .. "wofi_media.sh")), { description = "Wofi Media" })
 
 -- F12

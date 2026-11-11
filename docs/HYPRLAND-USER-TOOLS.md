@@ -94,3 +94,16 @@ attempt records are retained; an exited, unsuccessful dependency attempt is not
 an unfinished configuration transaction and does not require erasing update state
 before retry. The guards run again on retry. The canonical fresh-install manifest
 and 4ndr0pac fallback help use the same official package name.
+
+The file-free MPV shortcut and its clickable hint launch
+`mpv --player-operation-mode=pseudo-gui`. A bare command with no input normally
+exits rather than opening a player. Pseudo-GUI mode supplies window/idle defaults
+while retaining the user's mpv configuration precedence; it remains a direct MPV
+invocation, with no change to the Shift+F10 media picker.
+
+A follow-up kit may be built from an installed-target capture when existing
+aliases are executable symlinks to their exact config-owned source and their
+reported hashes agree with that known source. Regular/custom commands,
+foreign/dangling targets and mismatched hashes still require review. Runtime
+checks revalidate actual aliases before applying; unchanged files and links are
+not rewritten. This permits scoped updates after the first installation.

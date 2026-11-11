@@ -66,6 +66,30 @@ class UpdateTests(unittest.TestCase):
         before=self.git('show-ref');other=self.base/'repeat.py'
         with mock.patch.object(builder,'ROOT',self.repository):builder.build(self.report,self.tip,other)
         self.assertEqual(self.script.read_bytes(),other.read_bytes());self.assertEqual(self.git('show-ref'),before)
+    def test_builder_accepts_installed_canonical_aliases_without_rewriting(self):
+        self.install()
+        for target in builder.FILES:
+            p=self.home/target
+            self.report['files'][target.removeprefix('.config/')]={'exists':True,'symlink':False,'sha256':sha(p.read_bytes())}
+        for name,relative in builder.ALIASES.items():
+            p=self.home/'.local/bin'/name
+            self.report['files']['local-bin/'+name]={'path':str(p),'exists':True,'symlink':True,'executable':True,'link_target':str(self.home/relative),'sha256':sha(p.read_bytes())}
+        other=self.base/'installed-update.py'
+        before={n:(os.readlink(self.home/'.local/bin'/n),(self.home/'.local/bin'/n).lstat().st_ino) for n in builder.ALIASES}
+        with mock.patch.object(builder,'ROOT',self.repository):builder.build(self.report,self.tip,other)
+        encoded=other.read_text().split('CONFIG=json.loads(base64.b64decode("')[1].split('"))')[0]
+        config=json.loads(base64.b64decode(encoded))
+        with mock.patch.object(runtime,'missing_dependencies',return_value=[]):result,rc=runtime.install(config,self.home,self.state,other)
+        self.assertEqual(rc,0);self.assertEqual(result['status'],'ALREADY_INSTALLED_ACCEPTANCE_PENDING')
+        self.assertEqual(before,{n:(os.readlink(self.home/'.local/bin'/n),(self.home/'.local/bin'/n).lstat().st_ino) for n in builder.ALIASES})
+    def test_builder_refuses_unreviewed_existing_alias(self):
+        target=str(self.home/'.config/4ndr0tools/4ndr0pac/4ndr0pac')
+        original={'path':str(self.home/'.local/bin/4ndr0pac'),'exists':True,'symlink':True,'executable':True,'link_target':target,'sha256':'0'*64}
+        for changes in [{'symlink':False},{'link_target':'/foreign/tool'},{'sha256':'1'*64},{'exists':False}]:
+            row={**original,**changes};self.report['files']['local-bin/4ndr0pac']=row
+            with mock.patch.object(builder,'ROOT',self.repository):
+                with self.assertRaisesRegex(ValueError,'existing command'):builder.build(self.report,self.tip,self.base/'must-not-build.py')
+            self.assertFalse((self.base/'must-not-build.py').exists())
     def test_apply_all_payload_and_aliases_then_repeat_noop(self):
         result,rc=self.install();self.assertEqual(rc,0);self.assertEqual(result['status'],'INSTALLED_ACCEPTANCE_PENDING')
         for target,source in builder.FILES.items():self.assertEqual((self.home/target).read_bytes(),(ROOT/source).read_bytes())

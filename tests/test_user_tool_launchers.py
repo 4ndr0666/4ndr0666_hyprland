@@ -101,7 +101,7 @@ print(binds["SUPER + F2"])
         self.assertEqual(p.returncode,0,p.stderr);rows=p.stdout.splitlines()
         self.assertEqual(shlex.split(rows[0]),['kitty','-e',str(self.bin/'4ndr0pac')])
         self.assertEqual(shlex.split(rows[1]),[str(self.bin/'wofi_media.sh')])
-        self.assertEqual(shlex.split(rows[2]),['mpv']);self.assertEqual(shlex.split(rows[3]),['kitty','-e','lf'])
+        self.assertEqual(shlex.split(rows[2]),['mpv','--player-operation-mode=pseudo-gui']);self.assertEqual(shlex.split(rows[3]),['kitty','-e','lf'])
     def test_empty_directory_is_a_normal_media_result(self):
         fake=self.base/'providers';fake.mkdir();directory=self.base/'empty media';directory.mkdir()
         for name in ['wofi','mpv','notify-send']:

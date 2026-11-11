@@ -208,7 +208,7 @@ if [ -n "$yad_output" ]; then
 			hyprctl dispatch 'hl.dsp.exit()'
 			;;
 		"MPV")
-			mpv &
+			mpv --player-operation-mode=pseudo-gui &
 			;;
 		"wofi_media.sh")
 			"$HOME/.local/bin/wofi_media.sh" &
