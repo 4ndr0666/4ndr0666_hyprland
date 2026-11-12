@@ -80,10 +80,12 @@ def atomic_file(path, data, mode, exclusive=False):
         temporary.unlink(missing_ok=True)
 
 
-def missing_dependencies():
-    missing=[name for name in ['bash','kitty','lf','mpv','wofi','notify-send'] if not shutil.which(name)]
+def missing_dependencies(config=None):
+    config={} if config is None else config
+    commands=config.get('required_commands',['bash','kitty','lf','mpv','wofi','notify-send'])
+    missing=[name for name in commands if not shutil.which(name)]
     import importlib.util
-    if importlib.util.find_spec('prompt_toolkit') is None:
+    if config.get('require_prompt_toolkit',True) and importlib.util.find_spec('prompt_toolkit') is None:
         missing.append('python-prompt_toolkit')
     return missing
 
@@ -196,7 +198,7 @@ def ensure_parents(path,home,journal,journal_path):
 def install(config,home,state_root,script_path,plan_only=False):
     home=home.resolve(strict=True)
     rows=prepare(config,home)
-    missing=missing_dependencies()
+    missing=missing_dependencies(config)
     if missing:
         return {'status':'DEPENDENCIES_REQUIRED','missing':missing,'application':'UNCHANGED',
                 'package_command':shlex.join(dependency_argv(missing)),
@@ -204,7 +206,7 @@ def install(config,home,state_root,script_path,plan_only=False):
     if plan_only:
         return {'status':'PLAN_READY','candidate':config['candidate'],'changed_paths':[r['path'] for r in rows if r['before']!=r['after']], 'application':'UNCHANGED'},0
     if all(row['before']==row['after'] for row in rows):
-        return {'status':'ALREADY_INSTALLED_ACCEPTANCE_PENDING','candidate':config['candidate'],'application':'UNCHANGED','next_session_command':'start-hyprland','certification':'NOT_CERTIFIED'},0
+        return {'status':config.get('unchanged_status','ALREADY_INSTALLED_ACCEPTANCE_PENDING'),'candidate':config['candidate'],'application':'UNCHANGED','next_session_command':config.get('next_session_command','start-hyprland'),'certification':'NOT_CERTIFIED'},0
     transaction=Path(tempfile.mkdtemp(prefix='user-tools-',dir=state_root))
     journal_path=transaction/'journal.json'
     journal={'schema_version':1,'candidate':config['candidate'],'uid':os.getuid(),'home':str(home),
@@ -216,7 +218,8 @@ def install(config,home,state_root,script_path,plan_only=False):
             shutil.copy2(row['path'],backup)
             row['backup']=backup.name
     shutil.copy2(script_path,transaction/'update.py')
-    (transaction/'collector.py').write_bytes(base64.b64decode(config['collector'],validate=True))
+    if config.get('collector'):
+        (transaction/'collector.py').write_bytes(base64.b64decode(config['collector'],validate=True))
     journal['phase']='PREPARED';save(journal_path,journal)
     try:
         decoded=json.loads(base64.b64decode(config['payload']))
@@ -257,9 +260,10 @@ def install(config,home,state_root,script_path,plan_only=False):
         raise error from primary
     result={'status':journal['phase'],'candidate':config['candidate'],'transaction':str(transaction),
             'rollback_command':shlex.join([sys.executable,str(transaction/'update.py'),'--rollback',str(journal_path)]),
-            'next_session_command':'start-hyprland',
-            'inside_hyprland_check_command':shlex.join([sys.executable,str(transaction/'collector.py')]),
-            'certification':'NOT_CERTIFIED','scope':'Installed config/tool identities only; native GUI and privileged package directives remain unverified.'}
+            'next_session_command':config.get('next_session_command','start-hyprland'),
+            'certification':'NOT_CERTIFIED','scope':config.get('scope','Installed config/tool identities only; native GUI and privileged package directives remain unverified.')}
+    if config.get('collector'):
+        result['inside_hyprland_check_command']=shlex.join([sys.executable,str(transaction/'collector.py')])
     return evidence_result(transaction,result),0
 
 
@@ -279,7 +283,7 @@ def evidence_result(transaction,result):
 
 def install_dependencies(config,home,state):
     prepare(config,home.resolve(strict=True))  # Target/source guards precede sudo.
-    missing=missing_dependencies()
+    missing=missing_dependencies(config)
     if not missing:return
     if not sys.stdin.isatty():
         raise ValueError('Dependency installation needs an interactive terminal for pacman transaction review')
@@ -300,9 +304,11 @@ def install_dependencies(config,home,state):
         raise RuntimeError('Package command failed/declined; no config payload applied by this updater. Inspect package effects: '+str(record_path))
 
 
-def main(config):
-    parser=argparse.ArgumentParser(description='Guarded user-local Hyprland utility update for the captured Pi. Optional explicit dependency stage runs interactive pacman; no compositor command is invoked.',formatter_class=argparse.RawDescriptionHelpFormatter,epilog='Common commands:\n  python3 update.py --install-dependencies   # normal guarded update; review pacman transaction\n  python3 update.py --plan                   # check only; no package/config writes\n  python3 update.py --rollback JOURNAL       # use the exact recovery command printed after install')
-    parser.add_argument('--install-dependencies',action='store_true',help='after target guards, invoke a full pacman upgrade for missing providers; pacman asks before committing')
+def main(config,configure=None):
+    parser=argparse.ArgumentParser(description=config.get('description','Guarded user-local Hyprland utility update for the captured Pi. Optional explicit dependency stage runs interactive pacman; no compositor command is invoked.'),formatter_class=argparse.RawDescriptionHelpFormatter,epilog=config.get('help_epilog','Common commands:\n  python3 update.py --install-dependencies   # normal guarded update; review pacman transaction\n  python3 update.py --plan                   # check only; no package/config writes\n  python3 update.py --rollback JOURNAL       # use the exact recovery command printed after install'))
+    parser.set_defaults(install_dependencies=False)
+    if config.get('allow_package_install',True):
+        parser.add_argument('--install-dependencies',action='store_true',help='after target guards, invoke a full pacman upgrade for missing providers; pacman asks before committing')
     action=parser.add_mutually_exclusive_group()
     action.add_argument('--plan',action='store_true',help='check applicability/dependencies without changing configuration')
     action.add_argument('--rollback',type=Path,help='restore a journal only if every destination and backup still matches')
@@ -330,6 +336,7 @@ def main(config):
                     data=json.loads(existing.read_text())
                     if data['phase'] in {'APPLYING','PREPARED','PREPARING','RECOVERY_REQUIRED'}:
                         raise ValueError(f'unfinished transaction preserved; inspect or roll back: {existing}')
+                if configure is not None:config=configure(config,home)
                 if args.install_dependencies:install_dependencies(config,home,state)
                 result,rc=install(config,home,state,Path(__file__),args.plan)
             print(json.dumps(result,indent=2));return rc

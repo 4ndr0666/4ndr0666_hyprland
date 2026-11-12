@@ -78,6 +78,7 @@ TESTS=(
   tests/unit/test-swaync-runtime-connectivity.sh
   tests/unit/test-terminal-config-connectivity.sh
   tests/unit/test-monitor-user-config-connectivity.sh
+  tests/unit/test-workspace-policy-update.sh
   tests/unit/test-express-assets-preservation.sh
   tests/unit/test-express-backup-preservation.sh
   tests/unit/test-user-scripts-preservation.sh

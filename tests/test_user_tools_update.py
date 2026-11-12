@@ -134,7 +134,7 @@ class UpdateTests(unittest.TestCase):
             unknown=set(argv[4:])-allowed
             if unknown:return subprocess.CompletedProcess(argv,1)
             pending.clear();return subprocess.CompletedProcess(argv,0)
-        with mock.patch.object(runtime,'missing_dependencies',side_effect=lambda:list(pending)),mock.patch.object(runtime.sys.stdin,'isatty',return_value=True),mock.patch.object(runtime.subprocess,'run',side_effect=run):
+        with mock.patch.object(runtime,'missing_dependencies',side_effect=lambda *_:list(pending)),mock.patch.object(runtime.sys.stdin,'isatty',return_value=True),mock.patch.object(runtime.subprocess,'run',side_effect=run):
             runtime.install_dependencies(self.config,self.home,self.state)
             self.assert_original()
             result,rc=runtime.install(self.config,self.home,self.state,self.script)
