@@ -11,6 +11,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import tarfile
+import hashlib
 import unittest
 from unittest import mock
 ROOT=Path(__file__).resolve().parents[1];FIX=ROOT/'tests/fixtures/personal-paths'
@@ -30,6 +32,7 @@ class PersonalReceiverTests(unittest.TestCase):
                 target=self.hypr/p.relative_to(FIX);target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(p.read_bytes());target.chmod(0o755 if p.parent.name=='UserScripts' else 0o644)
         (self.hypr/'hyprland.lua').write_bytes((ROOT/'tests/fixtures/workspace-pinning/desktop-current-hyprland.lua').read_bytes())
         (self.hypr/'UserConfigs').mkdir();(self.hypr/'UserConfigs/UserKeybinds.lua').write_text('personal keybindings untouched\n')
+        shutil.copy2(ROOT/'config/hypr/UserScripts/4ndr0init.sh',self.hypr/'UserScripts/4ndr0init.sh')
         (self.hypr/'monitors.lua').write_text('personal geometry untouched\n');(self.hypr/'workspaces.lua').write_text('free policy untouched\n')
         self.ns=runpy.run_path(str(self.script),run_name='personal_fixture');self.data=self.ns['PERSONAL'];self.before=self.inventory()
     def inventory(self):
@@ -60,6 +63,38 @@ class PersonalReceiverTests(unittest.TestCase):
         rc,out,err=self.invoke();self.assertEqual(rc,1);self.assertIn('unreviewed personal file',err);self.assertEqual(self.inventory(),before);self.assertFalse(list((self.home/'.local/state/gup-r7').glob('personal-path-audit-*')))
     def test_plan_preserves_configuration_and_does_not_collect(self):
         rc,out,err=self.invoke('--plan');self.assertEqual(rc,0,err);self.assertEqual(json.loads(out)['status'],'PLAN_READY');self.assertEqual(self.inventory(),self.before);self.assertNotIn('personal_path_evidence',out)
+    def test_unknown_startup_is_preserved_other_helpers_repaired_and_sources_captured(self):
+        startup=self.hypr/'configs/Startup_Apps.lua';raw=b'-- personal startup\nreturn true\n';startup.write_bytes(raw)
+        overlay=self.hypr/'UserConfigs/Startup_Apps.lua';overlay.write_bytes(b'-- personal overlay\nreturn true\n')
+        before=self.inventory();rc,out,err=self.invoke();self.assertEqual(rc,0,err);result=json.loads(out)
+        self.assertEqual(result['status'],'HELPERS_INSTALLED_STARTUP_REVIEW_PENDING');self.assertEqual(startup.read_bytes(),raw)
+        journal=json.loads((Path(result['transaction'])/'journal.json').read_text());self.assertEqual(len(journal['rows']),6);self.assertNotIn(str(startup),[r['path'] for r in journal['rows']])
+        with tarfile.open(result['personal_path_evidence']['archive']) as archive:
+            entries=archive.getmembers();self.assertTrue(all(e.isfile() for e in entries));blobs={e.name.split('/',1)[1]:archive.extractfile(e).read() for e in entries}
+        for line in blobs['SHA256SUMS'].decode().splitlines():
+            pin,name=line.split('  ',1);self.assertEqual(hashlib.sha256(blobs[name]).hexdigest(),pin)
+        for name in ['hyprland.lua','configs/Startup_Apps.lua','UserConfigs/Startup_Apps.lua','UserScripts/4ndr0init.sh']:
+            self.assertEqual(blobs['startup-sources/'+name],before[name][0]);self.assertEqual((self.hypr/name).read_bytes(),before[name][0])
+        self.assertEqual(json.loads(self.invoke()[1])['status'],'HELPERS_ALREADY_REPAIRED_STARTUP_REVIEW_PENDING')
+    def test_unknown_startup_symlink_is_preserved_and_target_captured(self):
+        startup=self.hypr/'configs/Startup_Apps.lua';target=Path(self.temp.name)/'external startup.lua';target.write_bytes(startup.read_bytes());startup.unlink();startup.symlink_to(target)
+        original=target.read_bytes();rc,out,err=self.invoke();self.assertEqual(rc,0,err);result=json.loads(out);self.assertTrue(startup.is_symlink());self.assertEqual(target.read_bytes(),original)
+        with tarfile.open(result['personal_path_evidence']['archive']) as archive:
+            name=next(n for n in archive.getnames() if n.endswith('/providers.json'));report=json.loads(archive.extractfile(name).read())
+        self.assertTrue(report['startup_sources']['configs/Startup_Apps.lua']['symlink'])
+    def test_missing_or_fifo_overlay_is_recorded_without_blocking_or_execution(self):
+        overlay=self.hypr/'UserConfigs/Startup_Apps.lua'
+        for case in ['missing','fifo']:
+            if case=='fifo':os.mkfifo(overlay)
+            rc,out,err=self.invoke();self.assertEqual(rc,0,err)
+            with tarfile.open(json.loads(out)['personal_path_evidence']['archive']) as archive:
+                name=next(n for n in archive.getnames() if n.endswith('/providers.json'));report=json.loads(archive.extractfile(name).read())
+            self.assertIn('error',report['startup_sources']['UserConfigs/Startup_Apps.lua'])
+        self.assertTrue(overlay.exists())
+    def test_changed_initializer_defers_startup_without_blocking_other_repairs(self):
+        (self.hypr/'UserScripts/4ndr0init.sh').write_text('#!/bin/bash\n# newer personal initializer\n')
+        startup=self.hypr/'configs/Startup_Apps.lua';original=startup.read_bytes()
+        rc,out,err=self.invoke();self.assertEqual(rc,0,err);result=json.loads(out);self.assertEqual(result['status'],'HELPERS_INSTALLED_STARTUP_REVIEW_PENDING');self.assertEqual(startup.read_bytes(),original);self.assertIn('owner',result['deferred_repairs'][0]['reason'])
     def test_rollback_restores_all_original_bytes_modes_and_absence(self):
         rc,out,err=self.invoke();self.assertEqual(rc,0,err);journal=Path(json.loads(out)['transaction'])/'journal.json'
         rc,out,err=self.invoke('--rollback',str(journal));self.assertEqual(rc,0,err);self.assertEqual(self.inventory(),self.before)
