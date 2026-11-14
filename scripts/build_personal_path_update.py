@@ -52,7 +52,7 @@ def build(ref,output):
     ref=subprocess.check_output(['git','-C',str(ROOT),'rev-parse',ref+'^{commit}'],text=True,timeout=30).strip();data=metadata(ref)
     config={'candidate':ref,'description':'Repair reviewed personal Hyprland paths and launchers, preserving user settings and recording read-only provider evidence. No packages, applications or graphical reload are invoked.',
             'allow_package_install':False,'required_commands':[],'require_prompt_toolkit':False,'unchanged_status':'ALREADY_REPAIRED',
-            'next_session_command':'Use your normal shortcuts; the startup-owner change takes effect at your next normal login.',
+            'next_session_command':None,
             'scope':'Exact reviewed helper files and duplicate startup owner only; monitor/workspace settings and keybindings retained.',
             'help_epilog':'Common commands:\n  python3 update.py                  # repair and collect provider evidence\n  python3 update.py --plan           # inspect without active-file changes\n  python3 update.py --rollback FILE  # printed guarded recovery command'}
     encoded=base64.b64encode(json.dumps({'metadata':data,'config':config},sort_keys=True,separators=(',',':')).encode()).decode()
