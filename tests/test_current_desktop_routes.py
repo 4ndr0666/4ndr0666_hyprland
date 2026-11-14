@@ -66,8 +66,12 @@ Path(os.environ['CALLS']).write_text(json.dumps({'name':name,'args':sys.argv[1:]
                 if log.exists():log.unlink()
                 run=subprocess.run(['bash',str(script)],env={**os.environ,'HOME':str(self.home),'PATH':str(providers)+':'+os.environ['PATH'],'SELECTION':target,'CALLS':str(log)},capture_output=True,text=True,timeout=10)
                 self.assertEqual(run.returncode,0,run.stderr);deadline=time.monotonic()+3
-                while not log.exists() and time.monotonic()<deadline:time.sleep(0.01)
-                entry=json.loads(log.read_text())
+                while True:
+                    try:
+                        entry=json.loads(log.read_text());break
+                    except (FileNotFoundError,json.JSONDecodeError):
+                        if time.monotonic()>=deadline:raise
+                        time.sleep(0.01)
                 if target.lower()=='lf':self.assertEqual(entry,{'name':'kitty','args':['-e','lf']})
                 elif target=='4ndr0pac':self.assertEqual(entry,{'name':'kitty','args':['-e',str(local/'4ndr0pac')]})
                 elif target.lower()=='mpv':self.assertEqual(entry,{'name':'mpv','args':['--player-operation-mode=pseudo-gui']})
