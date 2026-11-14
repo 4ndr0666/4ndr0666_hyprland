@@ -39,7 +39,7 @@ class PersonalReceiverTests(unittest.TestCase):
         with mock.patch.object(socket,'gethostname',return_value='theworkpc'),mock.patch.object(Path,'home',return_value=self.home),mock.patch.dict(os.environ,{'HOME':str(self.home),'XDG_STATE_HOME':str(self.home/'.local/state')}),mock.patch.object(sys,'argv',[str(self.script),*args]),contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):
             status=self.ns['personal_main'](self.data['metadata'],self.data['config'])
         return status,out.getvalue(),err.getvalue()
-    def test_captured_tree_repair_has_only_eight_reviewed_destinations(self):
+    def test_captured_tree_repair_has_only_seven_reviewed_destinations(self):
         rc,out,err=self.invoke();self.assertEqual(rc,0,err);result=json.loads(out);self.assertEqual(result['status'],'INSTALLED_ACCEPTANCE_PENDING')
         after=self.inventory();changed={n for n in set(self.before)|set(after) if self.before.get(n)!=after.get(n)}
         self.assertEqual(changed,{n.removeprefix('.config/hypr/') for n in self.data['metadata']['files']})
@@ -49,6 +49,7 @@ class PersonalReceiverTests(unittest.TestCase):
         self.assertEqual(after['hyprland.lua'],self.before['hyprland.lua']);self.assertEqual(after['UserConfigs/UserKeybinds.lua'],self.before['UserConfigs/UserKeybinds.lua'])
         self.assertIn(b"CURSOR='Bibata-Modern-Ice'",(self.hypr/'UserScripts/gtkthemes').read_bytes())
         self.assertEqual(after['alacritty/alacritty.toml'],self.before['alacritty/alacritty.toml'])
+        self.assertEqual(after['UserScripts/alacritty4ndr066'],self.before['UserScripts/alacritty4ndr066'])
         evidence=result['personal_path_evidence'];self.assertTrue(Path(evidence['archive']).is_file())
         self.assertEqual(self.inventory(),after) # provider collection has no config side effects
     def test_repeat_has_no_new_install_transaction(self):

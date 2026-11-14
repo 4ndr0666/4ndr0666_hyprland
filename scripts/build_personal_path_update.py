@@ -26,11 +26,10 @@ def metadata(ref):
                 if key in variants and variants[key]!=value:raise ValueError('ambiguous personal variant:'+name)
                 variants[key]=value
         files['.config/hypr/'+name]={'variants':variants,'optional':optional}
-    for name in ['UserScripts/kitty4ndr0666','UserScripts/asroot','UserScripts/rofi_askpass','UserScripts/RofiSearch.sh','UserScripts/alacritty4ndr066']:
+    for name in ['UserScripts/kitty4ndr0666','UserScripts/asroot','UserScripts/rofi_askpass','UserScripts/RofiSearch.sh']:
         after=blob(ref,'config/hypr/'+name)
         candidates=[(blob(ref,FIX+name),after)]
-        if name.endswith('/alacritty4ndr066'):candidates.append((None,after))
-        else:candidates.append((blob(BASE,'config/hypr/'+name),after))
+        candidates.append((blob(BASE,'config/hypr/'+name),after))
         add(name,candidates)
     actual='UserScripts/alacritty4ndr0666';after=blob(ref,'config/hypr/'+actual)
     add(actual,[(None,after),(blob(BASE,'config/hypr/'+actual),after)])

@@ -14,7 +14,7 @@ class PersonalPathTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(prefix='personal helper ');self.addCleanup(self.temp.cleanup)
         self.base=Path(self.temp.name);self.home=self.base/'home with spaces';self.home.mkdir()
         self.scripts=self.home/'.config/hypr/UserScripts';self.scripts.mkdir(parents=True)
-        for name in ['kitty4ndr0666','alacritty4ndr0666','alacritty4ndr066','asroot','rofi_askpass','RofiSearch.sh']:
+        for name in ['kitty4ndr0666','alacritty4ndr0666','asroot','rofi_askpass','RofiSearch.sh']:
             shutil.copy2(ROOT/'config/hypr/UserScripts'/name,self.scripts/name)
         self.bin=self.base/'fake providers';self.bin.mkdir();self.capture=self.base/'argv.json'
         stub='''#!/usr/bin/env python3
@@ -52,9 +52,9 @@ Path(os.environ['CAPTURE']).write_text(json.dumps({'program':name,'argv':sys.arg
     def test_kitty_without_custom_config_uses_default_and_preserves_args(self):
         result=self.run_helper('kitty4ndr0666','--title','two words')
         self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(self.recorded()['argv'],['--title','two words'])
-    def test_original_alacritty_name_reaches_real_provider_for_both_modes(self):
+    def test_actual_alacritty_callee_keeps_both_modes_and_arguments(self):
         for mode,klass in [('-f','alacritty-float,alacritty-float'),('-F','alacritty-fullscreen,alacritty-fullscreen')]:
-            p=self.run_helper('alacritty4ndr066',mode,'-e','printf','literal spaces')
+            p=self.run_helper('alacritty4ndr0666',mode,'-e','printf','literal spaces')
             self.assertEqual(p.returncode,0,p.stderr);row=self.recorded();self.assertEqual(row['program'],'alacritty');self.assertIn(klass,row['argv']);self.assertEqual(row['argv'][-3:],['-e','printf','literal spaces'])
     def test_asroot_uses_adjacent_askpass_and_keeps_full_command(self):
         p=self.run_helper('asroot','/path with spaces/app','--flag','two words','$(touch should-not-run)')
