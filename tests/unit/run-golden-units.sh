@@ -47,6 +47,8 @@ TESTS=(
   tests/unit/test-waybar-wallust-pipeline.sh
   tests/unit/test-rainbow-lua-ipc.sh
   tests/unit/test-personal-alacritty-launcher.sh
+  tests/unit/test-personal-path-helpers.sh
+  tests/unit/test-personal-path-update.sh
   tests/unit/test-darklight-retirement.sh
   tests/unit/test-lf-hint-alignment.sh
   tests/unit/test-user-tool-launchers.sh

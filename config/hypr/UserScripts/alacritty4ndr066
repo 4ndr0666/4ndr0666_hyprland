@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Keep the original personal launcher name as an argv-preserving alias.
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+exec "$SCRIPT_DIR/alacritty4ndr0666" "$@"

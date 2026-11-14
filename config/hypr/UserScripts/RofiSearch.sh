@@ -48,17 +48,24 @@ command -v xdg-open >/dev/null 2>&1 || {
 rofi_theme="$HOME/.config/rofi/config-search.rasi"
 msg='Search using the configured web browser'
 
-# Kill Rofi if already running before execution
-if pgrep -x "rofi" >/dev/null; then
-    pkill rofi
-fi
-
 # Open Rofi and pass the selected query to xdg-open for the configured search engine
-query=$(printf '' | rofi -dmenu -config "$rofi_theme" -mesg "$msg")
+if query=$(printf '' | rofi -dmenu -config "$rofi_theme" -mesg "$msg"); then
+    :
+else
+    status=$?
+    ((status != 1)) || exit 0  # Rofi's normal Escape/cancel status.
+    exit "$status"
+fi
 
 if [[ -z "$query" ]]; then
     exit 0
 fi
 
 encoded_query=$(printf '%s' "$query" | jq -sRr @uri)
-xdg-open "${Search_Engine}${encoded_query}" >/dev/null 2>&1 &
+if [[ "$Search_Engine" == *'{}'* ]]; then
+    search_url="${Search_Engine//\{\}/$encoded_query}"
+else
+    # Existing prefix-only engines remain supported.
+    search_url="${Search_Engine}${encoded_query}"
+fi
+xdg-open "$search_url" >/dev/null 2>&1 &

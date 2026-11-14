@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 
-# Import Current Theme
-DIR="$HOME/.config/hypr"
-RASI="${XDG_CONFIG_DIR:-$HOME/.config}/rofi/askpass.rasi"
+set -Eeuo pipefail
+# Standard XDG root first; retain the former override for existing users.
+RASI="${XDG_CONFIG_HOME:-${XDG_CONFIG_DIR:-$HOME/.config}}/rofi/askpass.rasi"
+args=()
+[[ ! -f "$RASI" ]] || args+=(-theme "$RASI")
 
 # Rofi text dialog to get password
-rofi -dmenu \
+exec rofi -dmenu \
 	-password \
 	-i \
 	-p "Root" \
-	-theme ${RASI}
+	"${args[@]}"
