@@ -64,7 +64,11 @@ def metadata(ref):
                 variants[key]=value
             provenance.append({'source_ref':origin,'source_path':name,'before_sha256':before,'after_sha256':pin})
         files['.config/hypr/'+relative]=variants
-    loaders={hashlib.sha256(blob(ref,'config/hypr/hyprland.lua')).hexdigest(),hashlib.sha256(blob(ref,FIXTURES+'desktop-hyprland.lua')).hexdigest()}
+    # Current desktop capture adds personal modules but retains both workspace
+    # consumers and their override order. Preserve the loader; admit its exact
+    # reviewed bytes alongside the preceding desktop and canonical Pi loaders.
+    loader_paths=['config/hypr/hyprland.lua',FIXTURES+'desktop-hyprland.lua',FIXTURES+'desktop-current-hyprland.lua']
+    loaders={hashlib.sha256(blob(ref,name)).hexdigest() for name in loader_paths}
     return {'schema_version':1,'candidate':ref,'hosts':['theworkpc','gup-pi4'],'loaders':sorted(loaders),'files':files,'provenance':provenance}
 
 

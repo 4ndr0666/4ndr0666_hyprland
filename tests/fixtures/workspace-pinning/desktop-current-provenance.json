@@ -1,0 +1,27 @@
+{
+  "capture": "workspace-review.tar.gz",
+  "archive_sha256": "b278d59cd879d2a0771082ca952306b1182695f902567d16faf4e103084d6be0",
+  "verification": "Separate supplied SHA256SUMS equals embedded manifest; all four entries verified. All archive members are regular files.",
+  "loader": {
+    "fixture": "desktop-current-hyprland.lua",
+    "sha256": "da480e6f40432b6d11729eecc73021334179bfce481746972e80216b227971d0",
+    "captured_mode": "0644",
+    "symlink": false,
+    "additions": [
+      "UserConfigs.Startup_Apps",
+      "UserConfigs.ENVariables",
+      "UserConfigs.WindowRules",
+      "UserConfigs.Laptops"
+    ],
+    "workspace_call_order": [
+      "workspaces",
+      "UserConfigs.WorkSpaceRules"
+    ],
+    "disposition": "Exact reviewed input anchor only; never a deployment payload."
+  },
+  "workspace_files": {
+    "workspaces.lua": "6bc116b09ea215d8b165a0d63f7d8a5885e95e131cb490fd76b2a43b097e6a70",
+    "UserConfigs/WorkSpaceRules.lua": "79f733efd6102cd0577b540a64419aee818e97066ea188807279214d354258ec"
+  },
+  "workspace_disposition": "Both match preceding desktop fixtures byte-for-byte; same reviewed20placement-onlycall cleanup and retained scratchpad90/10."
+}

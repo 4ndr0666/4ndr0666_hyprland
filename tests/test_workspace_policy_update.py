@@ -83,6 +83,53 @@ class WorkspacePolicyTests(unittest.TestCase):
         p=self.hypr/'UserConfigs/WorkSpaceRules.lua';p.write_text('new user policy not in capture\n');before=self.inventory();rc,out,err=self.invoke();self.assertEqual(rc,1);self.assertIn('unreviewed workspace file',err);self.assertEqual(self.inventory(),before)
     def test_unknown_loader_is_preserved(self):
         (self.hypr/'hyprland.lua').write_text('new user loader\n');before=self.inventory();self.assertEqual(self.invoke()[0],1);self.assertEqual(self.inventory(),before)
+    def test_current_desktop_loader_real_dispatch_preserves_personal_modules(self):
+        loader=self.hypr/'hyprland.lua';loader.write_bytes((FIX/'desktop-current-hyprland.lua').read_bytes())
+        before=self.inventory();loader_mode=loader.stat().st_mode
+        expected=['UserConfigs.01-UserDefaults','configs.Keybinds','configs.Startup_Apps','UserConfigs.Startup_Apps',
+                  'configs.ENVariables','UserConfigs.ENVariables','configs.WindowRules','UserConfigs.WindowRules',
+                  'configs.SystemSettings','UserConfigs.UserDecorations','UserConfigs.UserAnimations',
+                  'UserConfigs.UserKeybinds','UserConfigs.UserSettings','UserConfigs.Laptops',
+                  'monitors','workspaces','UserConfigs.WorkSpaceRules']
+        # Execute the captured loader and both actual workspace modules in Lua.
+        # Other providers are explicit stubs: their contents are outside this
+        # capture. Startup callback is registered, never executed in the fixture.
+        harness=Path(self.temp.name)/'loader.lua'
+        harness.write_text('''local real_require = require
+local stubbed = {'''+','.join(json.dumps(n) for n in expected if n not in ['workspaces','UserConfigs.WorkSpaceRules'])+'''}
+for _, name in ipairs(stubbed) do package.preload[name] = function() return true end end
+require = function(name) print("module|" .. name); return real_require(name) end
+hl = {
+  on = function(event, callback) assert(type(callback) == "function"); print("event|" .. event) end,
+  exec_cmd = function() error("startup execution forbidden in workspace fixture") end,
+  workspace_rule = function(r) print("rule|" .. tostring(r.workspace) .. "|" .. tostring(r.monitor) .. "|" .. tostring(r.gaps_in) .. "|" .. tostring(r.gaps_out) .. "|" .. tostring(r.default)) end
+}
+dofile(arg[1])
+''')
+        lua=shutil.which('texlua') or shutil.which('lua') or shutil.which('lua5.4');self.assertTrue(lua,'real Lua VM required')
+        def dispatch():
+            p=subprocess.run([lua,str(harness),str(loader)],env={**os.environ,'HOME':str(self.home)},capture_output=True,text=True,timeout=15)
+            self.assertEqual(p.returncode,0,p.stderr)
+            rows=[line.split('|') for line in p.stdout.splitlines()]
+            self.assertEqual([r[1] for r in rows if r[0]=='module'],expected)
+            self.assertEqual([r for r in rows if r[0]=='event'],[['event','hyprland.start']])
+            return [r[1:] for r in rows if r[0]=='rule']
+        original_rules=dispatch();self.assertEqual(sum(r[1]!='nil' for r in original_rules),20)
+        rc,out,err=self.invoke();self.assertEqual(rc,0,err)
+        journal=json.loads((Path(json.loads(out)['transaction'])/'journal.json').read_text())
+        self.assertEqual({str(Path(r['path']).relative_to(self.home)) for r in journal['rows'] if r['before']!=r['after']},{'.config/hypr/workspaces.lua','.config/hypr/UserConfigs/WorkSpaceRules.lua'})
+        remaining=dispatch();self.assertEqual(remaining,[["special:scratchpad","nil","10","30","nil"],["special:scratchpad","nil","nil","90","nil"]])
+        self.assertEqual(remaining,[r for r in original_rules if r[0]=='special:scratchpad'])
+        self.assertEqual(loader.read_bytes(),before['.config/hypr/hyprland.lua'][0]);self.assertEqual(loader.stat().st_mode,loader_mode)
+        self.assertEqual({n for n,v in before.items() if self.inventory()[n]!=v},{'.config/hypr/workspaces.lua','.config/hypr/UserConfigs/WorkSpaceRules.lua'})
+        self.assertEqual(self.invoke()[0],0)
+    def test_current_loader_with_unreviewed_edit_is_still_refused(self):
+        loader=self.hypr/'hyprland.lua';loader.write_bytes((FIX/'desktop-current-hyprland.lua').read_bytes()+b'\nsource("unreviewed.policy")\n')
+        before=self.inventory();rc,out,err=self.invoke();self.assertEqual(rc,1);self.assertIn('unrecognized Lua loader',err);self.assertEqual(self.inventory(),before)
+    def test_current_loader_is_preserved_during_workspace_rollback(self):
+        (self.hypr/'hyprland.lua').write_bytes((FIX/'desktop-current-hyprland.lua').read_bytes());before=self.inventory()
+        rc,out,err=self.invoke();self.assertEqual(rc,0,err);journal=Path(json.loads(out)['transaction'])/'journal.json'
+        rc,out,err=self.invoke('--rollback',str(journal));self.assertEqual(rc,0,err);self.assertEqual(json.loads(out)['status'],'RESTORED');self.assertEqual(self.inventory(),before)
     def test_wrong_host_is_refused(self):
         self.hostname='unrelated-host';self.assertEqual(self.invoke()[0],1);self.assertEqual(self.inventory(),self.original)
     def test_source_symlink_is_refused(self):
