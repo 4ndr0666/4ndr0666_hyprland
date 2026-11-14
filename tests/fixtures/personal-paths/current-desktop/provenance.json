@@ -1,0 +1,17 @@
+{
+  "native_archive_sha256": "41d09447279fdd3efa074dfd0d5fea0a76dde9f9cba7ab4baf7e8cb756b95143",
+  "files": {
+    "configs/Startup_Apps.lua": "1866eb22879c9a83d3bcc2812efd5693511c67f8ec34d5f0f52d4b2ee4ba56e0",
+    "UserConfigs/UserKeybinds.lua": "5d4e9e1e96480b0d5db8bf238ce8f43b64968800850e95cb893898b4df30a78a",
+    "UserScripts/KeyHints.sh": "522c5ff608797fa4b2c3ce4880bed3daaca8be8ace2ae9f9da53c472fde0910d",
+    "scripts/KeyHints.sh": "1f0bae12a3a762d9d717eff9f587194fd6c3d50709a2161bd69fabe26ce9c818"
+  },
+  "lineage": "Startup raw received; personal user bindings/hints exactly match earlier supplied capture; core hints exactly match a literal Git version identified by current native SHA.",
+  "preferences": {
+    "locking": "manual",
+    "Super+F2": "LF",
+    "Super+F10": "MPV GUI",
+    "Super+Shift+F10": "wofi_media.sh",
+    "Super+Shift+F8": "4ndr0pac in terminal"
+  }
+}

@@ -14,6 +14,58 @@ FIX='tests/fixtures/personal-paths/'
 def blob(ref,name):return subprocess.check_output(['git','-C',str(ROOT),'show',ref+':'+name],timeout=30)
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 
+def replace_once(raw,before,after):
+    if raw.count(before)!=1:raise ValueError('reviewed personal literal no longer matches')
+    return raw.replace(before,after)
+
+def current_startup(raw):
+    raw=replace_once(raw,b'    hl.exec_cmd("awww-daemon --format xrgb")\n',b'')
+    return replace_once(raw,b'hl.exec_cmd("nm-tray")',b'''hl.exec_cmd("sh -c 'if command -v nm-tray >/dev/null 2>&1; then exec nm-tray; fi'")''')
+
+def current_user_bindings(raw):
+    # Literal captured input only. Do not replace the rest of the user's module.
+    raw=replace_once(raw,b'-- Fkeyhints',b'''local function shell_quote(value)
+    return "'" .. value:gsub("'", "'\\\\''") .. "'"
+end
+
+-- Fkeyhints''')
+    raw=replace_once(raw,b'hl.dsp.exec_cmd("bash 4ndr0pac")',b'hl.dsp.exec_cmd(term .. " -e " .. shell_quote(lbin .. "/4ndr0pac"))')
+    raw=replace_once(raw,b'hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.local/bin/mpvplay")',b'hl.dsp.exec_cmd("mpv --player-operation-mode=pseudo-gui")')
+    return replace_once(raw,b'hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.local/bin/wl-media >/dev/null 2>&1")',b'hl.dsp.exec_cmd(shell_quote(lbin .. "/wofi_media.sh"))')
+
+def current_personal_hints(raw):
+    pairs=[
+        (b'"File Manager" "(yazi)"',b'"File Manager" "(lf)"'),
+        (b'"OOM Killer" "(trigger_oom.sh)"',b'"Package Manager" "(4ndr0pac)"'),
+        (b'\t\t"yazi")',b'\t\t"lf")\n\t\t\tkitty -e lf &\n\t\t\t;;\n\t\t"yazi")'),
+        (b'\t\t"trigger_oom.sh")',b'\t\t"4ndr0pac")\n\t\t\tkitty -e "$HOME/.local/bin/4ndr0pac" &\n\t\t\t;;\n\t\t"trigger_oom.sh")'),
+        (b'nohup mpv --profile=playdir &',b'mpv --player-operation-mode=pseudo-gui &'),
+        (b'bash /home/andro/.local/bin/wofi_media.sh >/dev/null 2>&1 &',b'"$HOME/.local/bin/wofi_media.sh" >/dev/null 2>&1 &'),
+        (b'/sbin/vidcut &',b'"$HOME/.local/bin/vidcut" &')]
+    for before,after in pairs:raw=replace_once(raw,before,after)
+    return raw
+
+def current_system_hints(raw):
+    pairs=[
+        (b'"File Manager" "Yazi"',b'"File Manager" "LF"'),
+        (b'"Kill Hanging" "Trigger_oom.sh"',b'"Package Manager" "4ndr0pac"'),
+        (b'"Media Player" "MPV Network Profile"',b'"Media Player" "MPV"'),
+        (b'"Media Manager" "Wofi_media.sh"',b'"Media Manager" "wofi_media.sh"'),
+        (b'\t\t"Yazi")',b'\t\t"LF")\n\t\t\tkitty -e lf &\n\t\t\t;;\n\t\t"Yazi")'),
+        (b'\t\t*.sh | *.py)',b'''\t\t"4ndr0pac")
+\t\t\tkitty -e "$HOME/.local/bin/4ndr0pac" &
+\t\t\t;;
+\t\t"MPV")
+\t\t\tmpv --player-operation-mode=pseudo-gui &
+\t\t\t;;
+\t\t"wofi_media.sh")
+\t\t\t"$HOME/.local/bin/wofi_media.sh" &
+\t\t\t;;
+\t\t*.sh | *.py)'''),
+        (b'\t\t\tvidcut &',b'\t\t\t"$HOME/.local/bin/vidcut" &')]
+    for before,after in pairs:raw=replace_once(raw,before,after)
+    return raw
+
 def metadata(ref):
     files={}
     def add(name,candidates,optional=False):
@@ -36,11 +88,15 @@ def metadata(ref):
     name='configs/Startup_Apps.lua';before=blob(ref,FIX+name)
     duplicate=b'    hl.exec_cmd("awww-daemon --format xrgb")\n'
     if before.count(duplicate)!=1:raise ValueError('unexpected personal startup owner')
-    add(name,[(before,before.replace(duplicate,b'')),(blob(BASE,'config/hypr/'+name),blob(ref,'config/hypr/'+name))])
+    current=blob(ref,FIX+'current-desktop/'+name)
+    add(name,[(before,before.replace(duplicate,b'')),(current,current_startup(current)),(blob(BASE,'config/hypr/'+name),blob(ref,'config/hypr/'+name))])
     files['.config/hypr/'+name]['defer_unreviewed']=True
     name='UserScripts/gtkthemes';before=blob(ref,FIX+name);after=before.replace(b"CURSOR='Bibata-Modern_Ice'",b"CURSOR='Bibata-Modern-Ice'")
     if before==after:raise ValueError('personal cursor variant no longer matches')
     add(name,[(before,after),(blob(BASE,'config/hypr/'+name),blob(ref,'config/hypr/'+name))],optional=True)
+    for name,transform in [('UserConfigs/UserKeybinds.lua',current_user_bindings),('UserScripts/KeyHints.sh',current_personal_hints),('scripts/KeyHints.sh',current_system_hints)]:
+        before=blob(ref,FIX+'current-desktop/'+name)
+        add(name,[(before,transform(before)),(blob(BASE,'config/hypr/'+name),blob(ref,'config/hypr/'+name))],optional=True)
     # hyprcat is a separate user-owned provider directory. Its references are
     # intentionally retained; absence from this capture is not a missing target.
     loaders={sha(blob(ref,n)) for n in ['config/hypr/hyprland.lua','tests/fixtures/workspace-pinning/desktop-hyprland.lua','tests/fixtures/workspace-pinning/desktop-current-hyprland.lua']}
@@ -54,8 +110,8 @@ def build(ref,output):
     ref=subprocess.check_output(['git','-C',str(ROOT),'rev-parse',ref+'^{commit}'],text=True,timeout=30).strip();data=metadata(ref)
     config={'candidate':ref,'description':'Repair reviewed personal Hyprland paths and launchers, preserving user settings and recording read-only provider evidence. No packages, applications or graphical reload are invoked.',
             'allow_package_install':False,'required_commands':[],'require_prompt_toolkit':False,'unchanged_status':'ALREADY_REPAIRED',
-            'next_session_command':None,
-            'scope':'Exact reviewed helper files and duplicate startup owner only; monitor/workspace settings and keybindings retained.',
+            'next_session_command':'hyprctl reload && hyprctl configerrors',
+            'scope':'Reviewed helper/startup files and selected LF/MPV/media/4ndr0pac bindings/hints; other personal settings, geometry and workspace policy retained.',
             'help_epilog':'Common commands:\n  python3 update.py                  # repair and collect provider evidence\n  python3 update.py --plan           # inspect without active-file changes\n  python3 update.py --rollback FILE  # printed guarded recovery command'}
     encoded=base64.b64encode(json.dumps({'metadata':data,'config':config},sort_keys=True,separators=(',',':')).encode()).decode()
     raw=('#!/usr/bin/env python3\n'+blob(ref,'scripts/user_tools_update_runtime.py').decode()+'\n'+blob(ref,'scripts/personal_path_update_runtime.py').decode()+'\nPERSONAL=json.loads(base64.b64decode("'+encoded+'"))\nif __name__=="__main__":\n    raise SystemExit(personal_main(PERSONAL["metadata"],PERSONAL["config"]))\n').encode()

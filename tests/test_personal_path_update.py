@@ -28,10 +28,12 @@ class PersonalReceiverTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(prefix='personal receiver ');self.addCleanup(self.temp.cleanup)
         self.home=Path(self.temp.name)/'home with spaces';self.hypr=self.home/'.config/hypr';self.hypr.mkdir(parents=True)
         for p in FIX.rglob('*'):
-            if p.is_file() and p.name!='capture-manifest.json':
+            if p.is_file() and p.name!='capture-manifest.json' and 'current-desktop' not in p.relative_to(FIX).parts:
                 target=self.hypr/p.relative_to(FIX);target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(p.read_bytes());target.chmod(0o755 if p.parent.name=='UserScripts' else 0o644)
         (self.hypr/'hyprland.lua').write_bytes((ROOT/'tests/fixtures/workspace-pinning/desktop-current-hyprland.lua').read_bytes())
-        (self.hypr/'UserConfigs').mkdir();(self.hypr/'UserConfigs/UserKeybinds.lua').write_text('personal keybindings untouched\n')
+        (self.hypr/'UserConfigs').mkdir();(self.hypr/'UserConfigs/UserSettings.lua').write_text('unrelated personal settings untouched\n')
+        for name in ['UserConfigs/UserKeybinds.lua','UserScripts/KeyHints.sh','scripts/KeyHints.sh']:
+            target=self.hypr/name;target.parent.mkdir(exist_ok=True);target.write_bytes((FIX/'current-desktop'/name).read_bytes());target.chmod(0o755 if name.endswith('.sh') else 0o644)
         shutil.copy2(ROOT/'config/hypr/UserScripts/4ndr0init.sh',self.hypr/'UserScripts/4ndr0init.sh')
         (self.hypr/'monitors.lua').write_text('personal geometry untouched\n');(self.hypr/'workspaces.lua').write_text('free policy untouched\n')
         self.ns=runpy.run_path(str(self.script),run_name='personal_fixture');self.data=self.ns['PERSONAL'];self.before=self.inventory()
@@ -42,14 +44,14 @@ class PersonalReceiverTests(unittest.TestCase):
         with mock.patch.object(socket,'gethostname',return_value='theworkpc'),mock.patch.object(Path,'home',return_value=self.home),mock.patch.dict(os.environ,{'HOME':str(self.home),'XDG_STATE_HOME':str(self.home/'.local/state')}),mock.patch.object(sys,'argv',[str(self.script),*args]),contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):
             status=self.ns['personal_main'](self.data['metadata'],self.data['config'])
         return status,out.getvalue(),err.getvalue()
-    def test_captured_tree_repair_has_only_seven_reviewed_destinations(self):
+    def test_captured_tree_repair_has_only_ten_reviewed_destinations(self):
         rc,out,err=self.invoke();self.assertEqual(rc,0,err);result=json.loads(out);self.assertEqual(result['status'],'INSTALLED_ACCEPTANCE_PENDING')
         after=self.inventory();changed={n for n in set(self.before)|set(after) if self.before.get(n)!=after.get(n)}
         self.assertEqual(changed,{n.removeprefix('.config/hypr/') for n in self.data['metadata']['files']})
         self.assertNotIn(b'hl.exec_cmd("awww-daemon --format xrgb")',(self.hypr/'configs/Startup_Apps.lua').read_bytes())
         self.assertIn(b'hl.exec_cmd(UserScripts .. "/4ndr0init.sh")',(self.hypr/'configs/Startup_Apps.lua').read_bytes())
         self.assertIn(b'hl.exec_cmd("nm-tray")',(self.hypr/'configs/Startup_Apps.lua').read_bytes())
-        self.assertEqual(after['hyprland.lua'],self.before['hyprland.lua']);self.assertEqual(after['UserConfigs/UserKeybinds.lua'],self.before['UserConfigs/UserKeybinds.lua'])
+        self.assertEqual(after['hyprland.lua'],self.before['hyprland.lua']);self.assertEqual(after['UserConfigs/UserSettings.lua'],self.before['UserConfigs/UserSettings.lua'])
         self.assertIn(b"CURSOR='Bibata-Modern-Ice'",(self.hypr/'UserScripts/gtkthemes').read_bytes())
         self.assertEqual(after['alacritty/alacritty.toml'],self.before['alacritty/alacritty.toml'])
         self.assertEqual(after['UserScripts/alacritty4ndr066'],self.before['UserScripts/alacritty4ndr066'])
@@ -68,7 +70,7 @@ class PersonalReceiverTests(unittest.TestCase):
         overlay=self.hypr/'UserConfigs/Startup_Apps.lua';overlay.write_bytes(b'-- personal overlay\nreturn true\n')
         before=self.inventory();rc,out,err=self.invoke();self.assertEqual(rc,0,err);result=json.loads(out)
         self.assertEqual(result['status'],'HELPERS_INSTALLED_STARTUP_REVIEW_PENDING');self.assertEqual(startup.read_bytes(),raw)
-        journal=json.loads((Path(result['transaction'])/'journal.json').read_text());self.assertEqual(len(journal['rows']),6);self.assertNotIn(str(startup),[r['path'] for r in journal['rows']])
+        journal=json.loads((Path(result['transaction'])/'journal.json').read_text());self.assertEqual(len(journal['rows']),len(self.data['metadata']['files'])-1);self.assertNotIn(str(startup),[r['path'] for r in journal['rows']])
         with tarfile.open(result['personal_path_evidence']['archive']) as archive:
             entries=archive.getmembers();self.assertTrue(all(e.isfile() for e in entries));blobs={e.name.split('/',1)[1]:archive.extractfile(e).read() for e in entries}
         for line in blobs['SHA256SUMS'].decode().splitlines():
