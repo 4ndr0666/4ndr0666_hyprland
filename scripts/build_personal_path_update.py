@@ -41,14 +41,13 @@ def metadata(ref):
     name='UserScripts/gtkthemes';before=blob(ref,FIX+name);after=before.replace(b"CURSOR='Bibata-Modern_Ice'",b"CURSOR='Bibata-Modern-Ice'")
     if before==after:raise ValueError('personal cursor variant no longer matches')
     add(name,[(before,after),(blob(BASE,'config/hypr/'+name),blob(ref,'config/hypr/'+name))],optional=True)
-    name='alacritty/alacritty.toml';before=blob(ref,FIX+name);after=before.replace(b'~/.config/hyprcat/alacritty/',b'~/.config/hypr/alacritty/')
-    if before.count(b'~/.config/hyprcat/alacritty/')!=2:raise ValueError('unexpected personal Alacritty imports')
-    add(name,[(before,after)],optional=True)
+    # hyprcat is a separate user-owned provider directory. Its references are
+    # intentionally retained; absence from this capture is not a missing target.
     loaders={sha(blob(ref,n)) for n in ['config/hypr/hyprland.lua','tests/fixtures/workspace-pinning/desktop-hyprland.lua','tests/fixtures/workspace-pinning/desktop-current-hyprland.lua']}
     capture=json.loads(blob(ref,FIX+'capture-manifest.json'))
     return {'candidate':ref,'hosts':['theworkpc','gup-pi4'],'loaders':sorted(loaders),'files':files,'capture_files':sorted(capture['files']),
             'external_commands':['kitty','alacritty','rofi','yad','sudo','mpv','lf','vidcut','4ndr0pac','4ndr0service','jdownloader','st','awww','awww-daemon','nm-applet','nm-tray','wofi_media.sh','wl-media','wl-record'],
-            'external_files':['$HOME/.config/kitty/kitty.conf','$HOME/.config/alacritty/alacritty.toml','$HOME/.local/bin/vidcut','$HOME/.local/bin/dmenuhandler','$HOME/.local/bin/torwrap','$HOME/.local/bin/mpvplay','$HOME/.local/bin/wofi_media.sh','$HOME/.local/bin/wl-record','/usr/local/bin/play-with-mpv.py','/usr/local/bin/st','/usr/bin/mem-police','/home/git/clone/4ndr0666/scr/media/dorkmaster/dorkmaster.py']}
+            'external_files':['$HOME/.config/kitty/kitty.conf','$HOME/.config/alacritty/alacritty.toml','$HOME/.config/hyprcat/scripts/gtkthemes','$HOME/.config/hyprcat/scripts/notifications','$HOME/.config/hyprcat/scripts/statusbar','$HOME/.config/hyprcat/alacritty/colors.toml','$HOME/.config/hyprcat/alacritty/fonts.toml','$HOME/.local/bin/vidcut','$HOME/.local/bin/dmenuhandler','$HOME/.local/bin/torwrap','$HOME/.local/bin/mpvplay','$HOME/.local/bin/wofi_media.sh','$HOME/.local/bin/wl-record','/usr/local/bin/play-with-mpv.py','/usr/local/bin/st','/usr/bin/mem-police','/home/git/clone/4ndr0666/scr/media/dorkmaster/dorkmaster.py']}
 
 def build(ref,output):
     ref=subprocess.check_output(['git','-C',str(ROOT),'rev-parse',ref+'^{commit}'],text=True,timeout=30).strip();data=metadata(ref)
