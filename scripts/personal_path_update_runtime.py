@@ -57,10 +57,10 @@ def collect_personal_paths(metadata, result, home):
     for name in metadata['external_files']:
         path=Path(name.replace('$HOME',str(home)))
         report['external_files'][name]={'exists':path.is_file(),'executable':os.access(path,os.X_OK)}
-    # These four known startup sources resolve the specific native refusal.
+    # Startup sources plus explicit current text deltas resolve native call paths.
     # Capture bytes without interpreting Lua/shell or following a replaced leaf.
     startup_bytes={};report['startup_sources']={}
-    for name in ['hyprland.lua','configs/Startup_Apps.lua','UserConfigs/Startup_Apps.lua','UserScripts/4ndr0init.sh']:
+    for name in metadata.get('source_capture_files',['hyprland.lua','configs/Startup_Apps.lua','UserConfigs/Startup_Apps.lua','UserScripts/4ndr0init.sh']):
         path=root/name;row={'symlink':path.is_symlink()}
         try:
             actual=path.resolve(strict=True);row['resolved_path']=str(actual)

@@ -1,0 +1,16 @@
+[
+  "UserScripts/RofiScreenshot.sh",
+  "application-style.conf",
+  "configs/ENVariables.lua",
+  "configs/Keybinds.lua",
+  "configs/SystemSettings.lua",
+  "monitors.conf",
+  "monitors.lua",
+  "scripts/4ndr0666_Quick_Settings.sh",
+  "scripts/KeyBinds.sh",
+  "scripts/WallustAwww.sh",
+  "scripts/WaybarScripts.sh",
+  "scripts/sddm_wallpaper.sh",
+  "scripts/update_WindowRules.sh",
+  "wallust/wallust-hyprland.conf"
+]
