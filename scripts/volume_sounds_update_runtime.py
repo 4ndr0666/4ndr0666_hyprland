@@ -16,7 +16,7 @@ def read_audio_helper(path):
 def volume_sounds_main(data):
     select=lambda config,home:select_personal_config(data['metadata'],config,home,identity,parents)
     if len(sys.argv)>1:return main(data['config'],select)
-    home=Path.home();before=control_data_identities(home);blobs={};originals={}
+    home=Path.home().resolve(strict=True);before=control_data_identities(home);blobs={};originals={}
     report={'candidate':data['metadata']['candidate'],'purpose':'volume-sounds-helper-repair',
             'data_before':before,'scope':data['config']['scope'],'certification':'NOT_CERTIFIED'}
     try:
