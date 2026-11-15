@@ -10,6 +10,9 @@ import os
 import sys
 import time
 import html
+import math
+import stat
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, TypeVar, Union, cast
 from typing import NamedTuple
@@ -57,7 +60,11 @@ class WeatherData:
 CACHE_DIR: Path = Path.home() / ".cache"
 API_CACHE_PATH: Path = CACHE_DIR / "open_meteo_cache.json"
 SIMPLE_TEXT_CACHE_PATH: Path = CACHE_DIR / ".weather_cache"
-CACHE_TTL_SECONDS = int(os.getenv("WEATHER_CACHE_TTL", "300"))  # default 5 minutes
+try:
+    CACHE_TTL_SECONDS = max(0, int(os.getenv("WEATHER_CACHE_TTL", "300")))
+except ValueError:
+    CACHE_TTL_SECONDS = 300
+    print('Invalid WEATHER_CACHE_TTL; using 300 seconds', file=sys.stderr)
 
 # Units: metric or imperial (default metric)
 UNITS = os.getenv("WEATHER_UNITS", "metric").strip().lower()  # metric|imperial
@@ -66,7 +73,38 @@ UNITS = os.getenv("WEATHER_UNITS", "metric").strip().lower()  # metric|imperial
 ENV_LAT = os.getenv("WEATHER_LAT")
 ENV_LON = os.getenv("WEATHER_LON")
 # Optional manual place override for tooltip (and optional forward geocoding)
-ENV_PLACE = os.getenv("WEATHER_PLACE")
+ENV_PLACE = os.getenv("WEATHER_PLACE") or os.getenv("WEATHER_CITY")
+
+
+def read_place_config(path: Path) -> Optional[str]:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 4096:
+            raise ValueError('Weather preferences must be a bounded regular owner file')
+        raw = stream.read(4097)
+    if len(raw) > 4096:
+        raise ValueError('Weather preferences are too large')
+    value = json.loads(raw)
+    if not isinstance(value, dict) or not isinstance(value.get('place', ''), str):
+        raise ValueError('Weather preferences require a place string')
+    place = value.get('place', '')
+    if len(place) > 200 or any(ord(c) < 32 or ord(c) == 127 for c in place):
+        raise ValueError('Weather place contains invalid characters')
+    return place.strip() or None
+
+
+CONFIG_ERROR: Optional[str] = None
+try:
+    CONFIG_PLACE = read_place_config(Path.home() / '.config/hypr/UserConfigs/Weather.json')
+except (OSError, ValueError, UnicodeError) as error:
+    CONFIG_PLACE = None
+    CONFIG_ERROR = str(error)
+if not ENV_PLACE or not ENV_PLACE.strip():
+    ENV_PLACE = CONFIG_PLACE
 # Manual place name set inside this file. If set (non-empty), this takes top priority for display
 # and, if coordinates are not provided, will be used to geocode latitude/longitude.
 # Example: MANUAL_PLACE = "Concord, NH, US"
@@ -173,6 +211,14 @@ def ensure_cache_dir() -> None:
 
 
 def _coerce_numeric(value: Any, to_int: bool) -> Optional[Union[int, float]]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float, str)):
+        try:
+            if not math.isfinite(float(value)):
+                return None
+        except (ValueError, TypeError, OverflowError):
+            return None
     if to_int:
         if isinstance(value, int):
             return value
@@ -204,6 +250,11 @@ def coerce_float(value: Any) -> Optional[float]:
 
 
 def coerce_number(value: Any) -> Union[int, float, None]:
+    if isinstance(value, bool):
+        return None
+    numeric = _coerce_numeric(value, False)
+    if numeric is None:
+        return None
     if isinstance(value, (int, float)):
         return value
     if isinstance(value, str):
@@ -216,12 +267,33 @@ def coerce_number(value: Any) -> Union[int, float, None]:
     return None
 
 
-def read_api_cache() -> Optional[Dict[str, Any]]:
+def read_cache_data() -> Optional[Dict[str, Any]]:
+    """Read a bounded owner file; never follow a replaced cache link."""
     try:
-        if not API_CACHE_PATH.exists():
+        fd = os.open(API_CACHE_PATH, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 2097152:
+                return None
+            raw = stream.read(2097153)
+            after = os.fstat(stream.fileno())
+        if len(raw) > 2097152 or (info.st_ino, info.st_size, info.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
             return None
-        with API_CACHE_PATH.open("r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None
+        timestamp = coerce_float(data.get('timestamp'))
+        if timestamp is None or timestamp <= 0 or timestamp > time.time() + 60:
+            return None
+        return data
+    except (OSError, ValueError, UnicodeError) as error:
+        log_debug('Cache unavailable: ' + str(error))
+        return None
+
+
+def read_api_cache(allow_stale: bool = False) -> Optional[Dict[str, Any]]:
+    try:
+        data = read_cache_data()
         # Use ensure_dict for safety
         data_dict = ensure_dict(data)
 
@@ -232,7 +304,7 @@ def read_api_cache() -> Optional[Dict[str, Any]]:
 
         timestamp_val = data_dict.get("timestamp", 0)
         timestamp = coerce_float(timestamp_val) or 0
-        if (time.time() - timestamp) <= CACHE_TTL_SECONDS:
+        if allow_stale or (time.time() - timestamp) <= CACHE_TTL_SECONDS:
             return data_dict
         return None
     except Exception as e:
@@ -240,13 +312,29 @@ def read_api_cache() -> Optional[Dict[str, Any]]:
         return None
 
 
+def atomic_cache_write(path: Path, raw: bytes) -> None:
+    ensure_cache_dir()
+    before = path.lstat() if path.exists() or path.is_symlink() else None
+    if before is not None and (not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid() or before.st_nlink != 1):
+        raise ValueError('Linked or non-owner cache preserved: ' + str(path))
+    fd, name = tempfile.mkstemp(prefix='.weather-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+        current = path.lstat() if path.exists() or path.is_symlink() else None
+        identity = lambda info: None if info is None else (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        if identity(current) != identity(before):
+            raise ValueError('Concurrent cache change preserved')
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
 def write_api_cache(payload: Dict[str, Any]) -> None:
     try:
         ensure_cache_dir()
-        payload["timestamp"] = time.time()
-        payload["units"] = UNITS
-        with API_CACHE_PATH.open("w", encoding="utf-8") as f:
-            json.dump(payload, f)
+        value = {**payload, 'timestamp': time.time(), 'units': UNITS}
+        atomic_cache_write(API_CACHE_PATH, json.dumps(value, allow_nan=False).encode())
     except Exception as e:
         print(f"Error writing API cache: {e}", file=sys.stderr)
 
@@ -254,8 +342,7 @@ def write_api_cache(payload: Dict[str, Any]) -> None:
 def write_simple_text_cache(text: str) -> None:
     try:
         ensure_cache_dir()
-        with SIMPLE_TEXT_CACHE_PATH.open("w", encoding="utf-8") as f:
-            f.write(text)
+        atomic_cache_write(SIMPLE_TEXT_CACHE_PATH, text.encode())
     except Exception as e:
         print(f"Error writing simple cache: {e}", file=sys.stderr)
 
@@ -263,27 +350,51 @@ def write_simple_text_cache(text: str) -> None:
 def get_coords_from_env() -> Optional[Tuple[float, float]]:
     if ENV_LAT and ENV_LON:
         try:
-            return float(ENV_LAT), float(ENV_LON)
+            lat, lon = float(ENV_LAT), float(ENV_LON)
+            if math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180:
+                return lat, lon
         except ValueError:
-            print("Invalid WEATHER_LAT/WEATHER_LON; falling back to IP geolocation", file=sys.stderr)
+            print("Invalid WEATHER_LAT/WEATHER_LON", file=sys.stderr)
     return None
 
 
-def get_coords_from_cache() -> Optional[Tuple[float, float]]:
+def location_selector() -> Dict[str, Any]:
+    if MANUAL_PLACE and MANUAL_PLACE.strip():
+        return {'mode': 'manual-place', 'value': MANUAL_PLACE.strip()}
+    if ENV_LAT is not None or ENV_LON is not None:
+        coords = get_coords_from_env()
+        return {'mode': 'coordinates', 'value': list(coords) if coords is not None else None}
+    if ENV_PLACE and ENV_PLACE.strip():
+        return {'mode': 'place', 'value': ENV_PLACE.strip()}
+    return {'mode': 'automatic'}
+
+
+def cached_coordinates(data: Dict[str, Any]) -> Optional[Tuple[float, float]]:
+    request = ensure_dict(data.get('request'))
+    forecast = ensure_dict(data.get('forecast'))
+    lat = coerce_float(request.get('latitude', forecast.get('latitude')))
+    lon = coerce_float(request.get('longitude', forecast.get('longitude')))
+    if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
+        return lat, lon
+    return None
+
+
+def selector_matches(data: Dict[str, Any]) -> bool:
+    selector = location_selector()
+    recorded = data.get('selector')
+    # Legacy files cannot establish the identity of an explicit place selector.
+    return recorded == selector if recorded is not None else selector['mode'] in ['automatic', 'coordinates']
+
+
+def get_coords_from_cache(allow_stale: bool = False) -> Optional[Tuple[float, float]]:
     try:
-        cached = read_api_cache()
+        cached = read_cache_data()
+        if cached and not allow_stale and time.time() - (coerce_float(cached['timestamp']) or 0) > CACHE_TTL_SECONDS:
+            return None
+        if cached and not selector_matches(cached):
+            return None
         if cached:
-            fc = ensure_dict(cached.get("forecast"))
-            lat_raw = safe_get(fc, "latitude")
-            lon_raw = safe_get(fc, "longitude")
-            lat = coerce_float(lat_raw)
-            lon = coerce_float(lon_raw)
-            if lat is None:
-                log_debug(f"Unexpected type for cached latitude: {type(lat_raw)}")
-            if lon is None:
-                log_debug(f"Unexpected type for cached longitude: {type(lon_raw)}")
-            if lat is not None and lon is not None:
-                return lat, lon
+            return cached_coordinates(cached)
     except Exception as e:
         print(f"Reading cached coords failed: {e}", file=sys.stderr)
     return None
@@ -297,7 +408,8 @@ def get_coords_from_ipwho() -> Optional[Tuple[float, float]]:
         if data.get("success"):
             lat = data.get("latitude")
             lon = data.get("longitude")
-            if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+            lat, lon = coerce_float(lat), coerce_float(lon)
+            if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
                 return float(lat), float(lon)
     except Exception as e:
         print(f"ipwho.is failed: {e}", file=sys.stderr)
@@ -311,7 +423,8 @@ def get_coords_from_ipapi() -> Optional[Tuple[float, float]]:
         data = resp.json()
         lat = data.get("latitude")
         lon = data.get("longitude")
-        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+        lat, lon = coerce_float(lat), coerce_float(lon)
+        if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
             return float(lat), float(lon)
     except Exception as e:
         print(f"ipapi.co failed: {e}", file=sys.stderr)
@@ -326,7 +439,9 @@ def get_coords_from_ipinfo() -> Optional[Tuple[float, float]]:
         loc = data.get("loc")
         if loc and "," in loc:
             lat_s, lon_s = loc.split(",", 1)
-            return float(lat_s), float(lon_s)
+            lat, lon = coerce_float(lat_s), coerce_float(lon_s)
+            if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
+                return lat, lon
     except Exception as e:
         print(f"ipinfo.io failed: {e}", file=sys.stderr)
     return None
@@ -353,34 +468,36 @@ def get_coords_from_place_name(name: str) -> Optional[Tuple[float, float]]:
             p = ensure_dict(results[0])
             lat = coerce_float(p.get("latitude"))
             lon = coerce_float(p.get("longitude"))
-            if lat is not None and lon is not None:
+            if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
                 return float(lat), float(lon)
     except Exception as e:
         print(f"Place geocoding failed: {e}", file=sys.stderr)
+    # Full city/region/country queries are not always supported by Open-Meteo's
+    # name search. Preserve the exact user query with the existing OSM provider.
+    try:
+        resp = SESSION.get('https://nominatim.openstreetmap.org/search',
+                           params={'q': name, 'format': 'jsonv2', 'limit': 1}, timeout=TIMEOUT)
+        resp.raise_for_status()
+        results = ensure_list(resp.json())
+        if results:
+            item = ensure_dict(results[0])
+            lat, lon = coerce_float(item.get('lat')), coerce_float(item.get('lon'))
+            if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
+                return lat, lon
+    except Exception as error:
+        print(f'Full-place geocoding failed: {error}', file=sys.stderr)
     return None
 
 
-def get_coords() -> Tuple[float, float]:
-    # 1) Forward geocode from MANUAL_PLACE first (highest priority)
-    if MANUAL_PLACE:
-        place_name = MANUAL_PLACE.strip()
-        coords = get_coords_from_place_name(place_name)
-        if coords:
-            return coords
-
-    # 2) Explicit env coordinates
-    coords = get_coords_from_env()
-    if coords:
-        return coords
-
-    # 3) Forward geocode from ENV_PLACE
-    if ENV_PLACE:
-        place_name = ENV_PLACE.strip()
-        coords = get_coords_from_place_name(place_name)
-        if coords:
-            return coords
-
-    # 4) Try cached coordinates
+def get_coords() -> Optional[Tuple[float, float]]:
+    # Explicit selectors never silently become unrelated IP locations on failure.
+    selector = location_selector()
+    if selector['mode'] == 'coordinates':
+        return get_coords_from_env()
+    if selector['mode'] in ['manual-place', 'place']:
+        return get_coords_from_cache(allow_stale=True) or get_coords_from_place_name(selector['value'])
+    # Automatic mode reuses fresh coordinates, then tries the established IP
+    # providers. Only a failed lookup may use stale last-known coordinates.
     coords = get_coords_from_cache()
     if coords:
         return coords
@@ -392,7 +509,7 @@ def get_coords() -> Tuple[float, float]:
 
     # 6) Last resort
     print("IP geolocation failed: no providers succeeded", file=sys.stderr)
-    return 0.0, 0.0
+    return get_coords_from_cache(allow_stale=True)
 
 
 def units_params(units: str) -> Dict[str, str]:
@@ -824,17 +941,12 @@ def build_output(loc: Location, forecast: Optional[Dict[str, Any]], aqi: Optiona
 def try_cached_weather(lat: float, lon: float) -> Optional[Tuple[Dict[str, str], str]]:
     cached = read_api_cache()
     if cached:
+        if not cache_matches(cached, lat, lon):
+            return None
         forecast = cast(Optional[Dict[str, Any]], cached.get("forecast"))
         aqi = cast(Optional[Dict[str, Any]], cached.get("aqi"))
         place_val = cached.get("place")
         cached_place = place_val if isinstance(place_val, str) else None
-        # Ensure the cached forecast corresponds to the requested lat/lon
-        fc = ensure_dict(cached.get("forecast"))
-        c_lat = coerce_float(safe_get(fc, "latitude"))
-        c_lon = coerce_float(safe_get(fc, "longitude"))
-        if c_lat is not None and c_lon is not None:
-            if abs(c_lat - lat) > 0.1 or abs(c_lon - lon) > 0.1:
-                return None  # force fresh fetch for new location
         try:
             return build_output(Location(lat, lon, cached_place), forecast, aqi)
         except Exception as e:
@@ -845,11 +957,14 @@ def try_cached_weather(lat: float, lon: float) -> Optional[Tuple[Dict[str, str],
 def fetch_fresh_weather(lat: float, lon: float) -> Optional[Tuple[Dict[str, str], str]]:
     try:
         forecast = fetch_open_meteo(lat, lon)
+        if not isinstance(forecast, dict) or coerce_float(ensure_dict(forecast.get('current')).get('temperature_2m')) is None:
+            raise ValueError('Forecast has no valid current temperature')
         aqi = fetch_aqi(lat, lon)
         # If MANUAL_PLACE is set, don't reverse geocode - use the manual place instead
-        place = MANUAL_PLACE if MANUAL_PLACE else fetch_place(lat, lon)
-        write_api_cache({"forecast": forecast, "aqi": aqi, "place": place})
-        return build_output(Location(lat, lon, place), forecast, aqi)
+        place = MANUAL_PLACE or ENV_PLACE or fetch_place(lat, lon)
+        result = build_output(Location(lat, lon, place), forecast, aqi)
+        write_api_cache({'forecast': forecast, 'aqi': aqi, 'place': place, 'selector': location_selector(), 'request': {'latitude': lat, 'longitude': lon}})
+        return result
     except Exception as e:
         print(f"Open-Meteo fetch failed: {e}", file=sys.stderr)
     return None
@@ -857,22 +972,38 @@ def fetch_fresh_weather(lat: float, lon: float) -> Optional[Tuple[Dict[str, str]
 
 def try_stale_weather(lat: float, lon: float) -> Optional[Tuple[Dict[str, str], str]]:
     try:
-        if API_CACHE_PATH.exists():
-            with API_CACHE_PATH.open("r", encoding="utf-8") as f:
-                stale = json.load(f)
+        stale = read_api_cache(allow_stale=True)
+        if stale and cache_matches(stale, lat, lon):
             stale_dict = ensure_dict(stale)
             place_val = stale_dict.get("place")
             place = place_val if isinstance(place_val, str) else None
             forecast = cast(Optional[Dict[str, Any]], stale_dict.get("forecast"))
             aqi = cast(Optional[Dict[str, Any]], stale_dict.get("aqi"))
-            return build_output(Location(lat, lon, place), forecast, aqi)
+            output, simple = build_output(Location(lat, lon, place), forecast, aqi)
+            output = {**output, 'class': output['class'] + ' stale', 'tooltip': output['tooltip'] + '\nCached weather (stale)'}
+            return output, simple + '\nCached weather (stale)\n'
     except Exception as e2:
         print(f"Failed to use stale cache: {e2}", file=sys.stderr)
     return None
 
 
+def cache_matches(cached: Dict[str, Any], lat: float, lon: float) -> bool:
+    coords = cached_coordinates(cached)
+    forecast = ensure_dict(cached.get('forecast'))
+    return (selector_matches(cached) and coords is not None and abs(coords[0]-lat) <= .1 and abs(coords[1]-lon) <= .1
+            and coerce_float(ensure_dict(forecast.get('current')).get('temperature_2m')) is not None)
+
+
 def main() -> None:
-    lat, lon = get_coords()
+    if CONFIG_ERROR:
+        print(json.dumps({'text': f"{WEATHER_ICONS['default']}  N/A", 'alt': 'Unavailable', 'tooltip': 'Weather preferences unavailable', 'class': 'unavailable'}, ensure_ascii=False))
+        print(CONFIG_ERROR, file=sys.stderr)
+        return
+    coords = get_coords()
+    if coords is None:
+        print(json.dumps({'text': f"{WEATHER_ICONS['default']}  N/A", 'alt': 'Unavailable', 'tooltip': 'Weather location unavailable', 'class': 'unavailable'}, ensure_ascii=False))
+        return
+    lat, lon = coords
 
     # Try cache first
     result = try_cached_weather(lat, lon)
