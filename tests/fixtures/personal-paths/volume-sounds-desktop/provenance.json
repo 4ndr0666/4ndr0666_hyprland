@@ -1,0 +1,16 @@
+{
+  "source": "Exact later native matched capture; authoritative current per-path ledger, not the older initial archive manifest",
+  "files": {
+    "scripts/Volume.sh": {
+      "sha256": "d51b77e6a362c5434a47866853e7816476633d42994517866fa5c60942310704",
+      "mode": 493,
+      "source": "/workspace/work/startup-native-review-20261114/matched-native/scripts/Volume.sh"
+    },
+    "scripts/Sounds.sh": {
+      "sha256": "128660da252bbec0ed25ecc1532ab79f1ccc7ed6eb6821eafc800852f104f792",
+      "mode": 493,
+      "source": "/workspace/work/startup-native-review-20261114/matched-native/scripts/Sounds.sh"
+    }
+  },
+  "volume_feedback_preference": "Keep volume feedback sounds"
+}
