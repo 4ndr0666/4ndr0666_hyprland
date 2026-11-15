@@ -1,0 +1,13 @@
+{
+  "native_archive": "fb6e7f8662f0eef0fff22a6ff02f9a9cc7ecad0a83184404ac6ee9ebe0862a06",
+  "files": {
+    "UserScripts/RainbowBorders.sh": "591654299df962a673a7fbc6717992c0cafbf5898b9af1cac0e3e02bb6c95cab",
+    "scripts/RainbowBordersToggle.sh": "850f1fb8d7e8016c7633d429b3c866db803b50e7cfbe9476ba7191d1038ebcfc",
+    "scripts/Refresh.sh": "fd1df11f29cc9687c6cdec0047618aeaa3c8b5d1768800da25f6e613f390348a",
+    "scripts/RefreshNoWaybar.sh": "60b72f5cedac851763e9d43104a52b65937eeae94cff2b3c9ce7920b009121aa",
+    "scripts/UserConfigsSwitcher.sh": "134231429485469e7779e86bae547f3ba86debdf9d62448c5d905e13f6f532c0",
+    "scripts/update_WindowRules.sh": "a45753df7ab51a19259fc2f491a0fa017160822074b1d3a42744b340453fb7c0"
+  },
+  "source_basis": "Current raw native RainbowBorders, other paths SHA-matched to current native metadata and exact preceding capture/Git versions.",
+  "authorized_retirement": "User explicitly selected retire unused UserConfigsSwitcher."
+}
