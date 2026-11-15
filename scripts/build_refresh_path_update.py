@@ -40,6 +40,7 @@ def build(ref, output):
     metadata = parent.metadata(ref)
     metadata['files'] = {'.config/hypr/' + n: {'optional': x['optional'], 'variants': {pin: base64.b64encode(raw).decode() for pin, raw in x['variants'].items()}} for n, x in variants(ref).items()}
     metadata['hosts'] = ['theworkpc']
+    metadata['source_capture_files'] = sorted({n.removeprefix('.config/hypr/') for n in metadata['files']} | {'hyprland.lua', 'configs/ENVariables.lua', 'UserConfigs/ENVariables.lua'})
     config = {'candidate': ref, 'allow_package_install': False, 'required_commands': [],
               'require_prompt_toolkit': False, 'unchanged_status': 'ALREADY_REPAIRED',
               'next_session_command': 'hyprctl reload && hyprctl configerrors',
@@ -48,8 +49,9 @@ def build(ref, output):
     encoded = base64.b64encode(json.dumps({'metadata': metadata, 'config': config}, sort_keys=True, separators=(',', ':')).encode()).decode()
     raw = ('#!/usr/bin/env python3\n' + parent.blob(ref, 'scripts/user_tools_update_runtime.py').decode()
            + '\n' + parent.blob(ref, 'scripts/personal_path_update_runtime.py').decode()
+           + '\n' + parent.blob(ref, 'scripts/refresh_native_probe_runtime.py').decode()
            + '\nPERSONAL=json.loads(base64.b64decode("' + encoded + '"))\n'
-           + 'if __name__=="__main__":\n    raise SystemExit(personal_main(PERSONAL["metadata"],PERSONAL["config"]))\n').encode()
+           + 'if __name__=="__main__":\n    raise SystemExit(refresh_native_main(PERSONAL))\n').encode()
     output = Path(output)
     if output.exists() and output.read_bytes() != raw:
         raise ValueError('Existing artifact differs; choose another output path')
