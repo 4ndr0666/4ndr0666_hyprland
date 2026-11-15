@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import runpy
 import socket
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -77,5 +78,12 @@ class Receiving(unittest.TestCase):
         code,out,err=self.invoke();self.assertEqual(code,0,err);r,_,_=self.report(out)
         self.helper.write_text('#!/bin/bash\n# new personal edit\n');before=self.inventory()
         code,out,err=self.invoke('--rollback',str(Path(r['installation']['transaction'])/'journal.json'));self.assertEqual(code,1);self.assertEqual(self.inventory(),before)
+    def test_real_cli_help_and_unreviewed_host_plan_preserve_target(self):
+        p=subprocess.run([sys.executable,'-B',str(self.artifact),'--help'],env=self.env,capture_output=True,text=True,timeout=15)
+        self.assertEqual(p.returncode,0,p.stderr);self.assertIn('Common commands:',p.stdout)
+        # This workspace is intentionally not the native desktop host.
+        self.assertNotEqual(socket.gethostname().split('.',1)[0],'theworkpc')
+        p=subprocess.run([sys.executable,'-B',str(self.artifact),'--plan'],env=self.env,capture_output=True,text=True,timeout=15)
+        self.assertEqual(p.returncode,1,p.stdout+p.stderr);self.assertIn('reviewed desktop/Pi',p.stderr);self.assertEqual(self.inventory(),self.before);self.assertFalse(self.calls())
 
 if __name__=='__main__':unittest.main(verbosity=2)

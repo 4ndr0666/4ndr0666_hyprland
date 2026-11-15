@@ -41,7 +41,7 @@ class KeyboardGlobal(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(prefix='kbglobal-');self.addCleanup(self.temp.cleanup)
         self.home=Path(self.temp.name)/"home user's";self.home.mkdir();self.bin=self.home/'bin';self.bin.mkdir()
         self.runtime=self.home/'run';self.runtime.mkdir(mode=0o700)
-        self.env=dict(os.environ,HOME=str(self.home),XDG_RUNTIME_DIR=str(self.runtime),HYPRLAND_INSTANCE_SIGNATURE='fixture_123',PATH=str(self.bin)+':/usr/bin:/bin')
+        self.env=dict(os.environ,HOME=str(self.home),XDG_STATE_HOME=str(self.home/'.local/state'),XDG_RUNTIME_DIR=str(self.runtime),HYPRLAND_INSTANCE_SIGNATURE='fixture_123',PATH=str(self.bin)+':/usr/bin:/bin')
         p=self.bin/'hyprctl';p.write_text(FAKE);p.chmod(0o755)
         p=self.bin/'notify-send';p.write_text('#!/bin/sh\nexit 9\n');p.chmod(0o755)
         self.put([keyboard()])
