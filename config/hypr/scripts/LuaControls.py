@@ -58,10 +58,14 @@ def lua_string(value):
     return '"' + ''.join(chr(b) if 32 <= b < 127 and b not in (34, 92) else '\\%03d' % b for b in str(value).encode()) + '"'
 
 
-def notify(message, error=False):
+def notify(message, error=False, icon=None):
     if shutil.which('notify-send'):
         try:
-            run(['notify-send', '-u', 'normal' if error else 'low', 'Hyprland controls', message[:400]], timeout=5)
+            argv = ['notify-send', '-u', 'normal' if error else 'low']
+            image = ROOT.parent / 'swaync/images' / (icon or ('error.png' if error else 'ja.png'))
+            if image.is_file():
+                argv.extend(['-i', str(image)])
+            run([*argv, 'Hyprland controls', message[:400]], timeout=5)
         except (OSError, subprocess.SubprocessError):
             pass  # Optional notification cannot mask the primary outcome.
 
@@ -207,6 +211,8 @@ def profile(kind, state):
     target = ROOT / relative
     theme = ROOT.parent / 'rofi' / theme_name
     entries = {p.stem: p for p in (ROOT / directory).glob('*.lua') if p.is_file() and not any(c in p.stem for c in '\n\r\x00')}
+    if kind == 'monitors':
+        entries.pop('README', None)  # Preserve the original selector's ignore rule.
     if not entries or len(entries) > 2048:
         raise ControlError('No profiles available, or profile directory exceeds 2048 entries')
     choice = menu(sorted(entries, key=sort_key), theme, 'Choose a ' + kind + ' profile; Esc leaves the current configuration unchanged.')
@@ -295,7 +301,7 @@ def blur():
     passes, _ = read_blur()
     size, new_passes = (2, 1) if passes == 2 else (5, 2)
     ipc('eval', f'hl.config({{ decoration = {{ blur = {{ size = {size}, passes = {new_passes} }} }} }})')
-    notify('Less blur' if new_passes == 1 else 'Normal blur')
+    notify('Less blur' if new_passes == 1 else 'Normal blur', icon='note.png' if new_passes == 1 else 'ja.png')
     return {'status': 'APPLIED', 'kind': 'blur', 'size': size, 'passes': new_passes}
 
 

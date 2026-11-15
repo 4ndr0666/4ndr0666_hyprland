@@ -232,6 +232,20 @@ class Controls(unittest.TestCase):
                 if cmdline.exists() and str(self.bin).encode() in cmdline.read_bytes():
                     with contextlib.suppress(ProcessLookupError):os.killpg(pid,signal.SIGKILL)
 
+    def test_monitor_readme_is_not_a_selectable_profile(self):
+        (self.root/'Monitor_Profiles/README.lua').write_text('return true\n')
+        r=self.invoke('monitors',CANCEL='1');self.assertEqual(r.returncode,0,r.stderr)
+        self.assertNotIn('README',(self.home/'menu-input').read_text())
+        self.assertIn('02 small',(self.home/'menu-input').read_text())
+
+    def test_existing_notification_icon_is_retained(self):
+        icon=self.home/'.config/swaync/images/note.png';icon.parent.mkdir(parents=True);icon.write_bytes(b'icon fixture')
+        tool=self.bin/'notify-send'
+        tool.write_text('#!/usr/bin/env python3\nimport json,os,sys\nfrom pathlib import Path\n(Path(os.environ["HOME"])/"notification").write_text(json.dumps(sys.argv[1:]))\n')
+        r=self.invoke('blur');self.assertEqual(r.returncode,0,r.stderr)
+        args=json.loads((self.home/'notification').read_text());self.assertIn('-i',args)
+        self.assertEqual(args[args.index('-i')+1],str(icon))
+
     def test_help_works_through_existing_entrypoint(self):
         r=subprocess.run(['bash',str(self.scripts/'Animations.sh'),'--help'],env=self.env,capture_output=True,text=True,timeout=5)
         self.assertEqual(r.returncode,0);self.assertIn('Common commands',r.stdout);self.assertFalse(self.calls())
