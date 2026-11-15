@@ -29,7 +29,8 @@ else
 fi
 prompt_status=0
 choice=''
-if choice="$(printf '%s\n' "$themes" | sed -e '1d' -e 's/^- //' | rofi -dmenu -i -p 'Select Global Theme')"; then
+choices="$(printf '%s\n' "$themes" | sed -e '1d' -e 's/^- //')"
+if choice="$(rofi -dmenu -i -p 'Select Global Theme' <<<"$choices")"; then
   :
 else
   prompt_status=$?
