@@ -106,7 +106,7 @@ class Controls(unittest.TestCase):
                 self.assertFalse(any(c[0]=='notify-send' for c in self.calls()))
 
     def test_existing_icon_fallback_zero_brightness_and_optional_notification(self):
-        directory=self.home/'.config/mako/icons';directory.mkdir(parents=True);icon=directory/'brightness-20.png';icon.touch()
+        directory=self.home/'.config/swaync/icons';directory.mkdir(parents=True);icon=directory/'brightness-20.png';icon.touch()
         p=self.run_script('BrightnessKbd.sh','--dec',LEVEL='0',NOTIFY_FAIL='1');self.assertEqual(p.returncode,0,p.stderr)
         notice=[c for c in self.calls() if c[0]=='notify-send'][0];self.assertIn(str(icon),notice);self.assertIn('int:value:0',notice)
 

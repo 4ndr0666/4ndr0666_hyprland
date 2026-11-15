@@ -37,8 +37,7 @@ else
 fi
 if command -v notify-send >/dev/null; then
     music_icon=audio-x-generic-symbolic
-    for directory in "$HOME/.config/swaync/icons" "$HOME/.config/mako/icons" "$HOME/.config/hypr/UserScripts/mako/icons"; do
-        if [[ -f "$directory/music.png" ]]; then music_icon="$directory/music.png"; break; fi
-    done
+    image="$HOME/.config/swaync/icons/music.png"
+    [[ -f "$image" ]] && music_icon="$image"
     notify-send -e -u low -i "$music_icon" -- "$title" "$message" || printf '%s\n' 'Playback command completed; notification unavailable.' >&2
 fi

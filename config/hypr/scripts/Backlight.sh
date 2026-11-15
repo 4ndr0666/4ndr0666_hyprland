@@ -61,9 +61,8 @@ read_sample "$sample"
 if command -v notify-send >/dev/null; then
     bucket=$(((level+19)/20*20)); ((bucket<20)) && bucket=20
     icon=display-brightness-symbolic
-    for directory in "$HOME/.config/swaync/icons" "$HOME/.config/mako/icons" "$HOME/.config/hypr/UserScripts/mako/icons"; do
-        if [[ -f "$directory/brightness-$bucket.png" ]]; then icon="$directory/brightness-$bucket.png"; break; fi
-    done
+    image="$HOME/.config/swaync/icons/brightness-$bucket.png"
+    [[ -f "$image" ]] && icon="$image"
     title=Screen; [[ $kind == keyboard ]] && title=Keyboard
     hints=(-h string:x-canonical-private-synchronous:brightness_notif -h "int:value:$level")
     [[ $kind == keyboard ]] && hints+=(-h boolean:SWAYNC_BYPASS_DND:true)
