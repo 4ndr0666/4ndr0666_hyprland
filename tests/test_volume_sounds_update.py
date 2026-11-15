@@ -20,6 +20,8 @@ spec=importlib.util.spec_from_file_location('audio_fixtures',ROOT/'tests/test_vo
 
 
 class Receiving(unittest.TestCase):
+    state=fixtures.Audio.state
+
     @classmethod
     def setUpClass(cls):
         cls.shared=tempfile.TemporaryDirectory();cls.addClassCleanup(cls.shared.cleanup)
