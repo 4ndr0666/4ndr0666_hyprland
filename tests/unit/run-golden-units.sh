@@ -53,6 +53,7 @@ TESTS=(
   tests/unit/test-desktop-menu-paths.sh
   tests/unit/test-refresh-path-contract.sh
   tests/unit/test-appearance-ownership.sh
+  tests/unit/test-lua-controls.sh
   tests/unit/test-darklight-retirement.sh
   tests/unit/test-lf-hint-alignment.sh
   tests/unit/test-user-tool-launchers.sh

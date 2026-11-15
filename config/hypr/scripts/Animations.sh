@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
-# /* ----  https://github.com/4ndr0666  ---- */  ##
-# For applying Animations from different users
-
-# Check if rofi is already running
-if pidof rofi > /dev/null; then
-  pkill rofi
-fi
-
-# Variables
-iDIR="$HOME/.config/swaync/images"
-SCRIPTSDIR="$HOME/.config/hypr/scripts"
-animations_dir="$HOME/.config/hypr/animations"
-UserConfigs="$HOME/.config/hypr/UserConfigs"
-rofi_theme="$HOME/.config/rofi/config-Animations.rasi"
-msg='NOTE: This will copy animations into UserAnimations.lua'
-
-# list of animation profiles, sorted alphabetically with numbers first
-animations_list=$(find -L "$animations_dir" -maxdepth 1 -type f -name '*.lua' -printf '%f\n' | sed 's/\.lua$//' | sort -V)
-
-# Rofi Menu
-chosen_file=$(echo "$animations_list" | rofi -i -dmenu -config $rofi_theme -mesg "$msg")
-
-# Check if a file was selected
-if [[ -n "$chosen_file" ]]; then
-    full_path="$animations_dir/$chosen_file.lua"
-    cp "$full_path" "$UserConfigs/UserAnimations.lua"
-    notify-send -u low -i "$iDIR/ja.png" "$chosen_file" "Hyprland Animation Loaded"
-fi
-
-sleep 1
-"$SCRIPTSDIR/RefreshNoWaybar.sh"
+# Existing public entrypoint; shared backend owns validation and recovery.
+set -Eeuo pipefail
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+exec python3 "$script_dir/LuaControls.py" animations "$@"

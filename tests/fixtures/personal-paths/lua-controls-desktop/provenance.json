@@ -1,0 +1,8 @@
+{
+  "source": "Exact native SHA-reconstructed current-tree from desktop-path-review; user personal tree, not canonical substitution.",
+  "files": {
+    "Animations.sh": "f1392cf00b15322d2ea2be4e0189fc48dbb203abc7e770c509441dba014ef0ba",
+    "ChangeBlur.sh": "51f3b2e2a8844f3df3bf388fa5a7ba888b2472c9cde23778d2c272d636306ca3",
+    "MonitorProfiles.sh": "a6ac00897e7e89f4713884cb87b529337fa016e2a3f4a78766dc0bb6b04775fb"
+  }
+}
