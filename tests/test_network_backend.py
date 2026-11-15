@@ -135,6 +135,10 @@ class FirstBootReadinessTests(unittest.TestCase):
         state = home / '.config/hypr/wallpaper_effects'
         state.mkdir()
         (state / '.wallpaper_current').write_text('wallpaper fixture')
+        gtk = home / '.config/hypr/UserScripts/gtkthemes'
+        gtk.parent.mkdir()
+        gtk.write_text('#!/bin/sh\nexit 0\n')
+        gtk.chmod(0o755)
         bin_dir.mkdir()
         for name in ['sleep', 'gsettings', 'kvantummanager']:
             path = bin_dir / name

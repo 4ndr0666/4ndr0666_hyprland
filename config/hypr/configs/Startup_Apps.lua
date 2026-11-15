@@ -13,6 +13,7 @@ hl.on("hyprland.start", function ()
     -- WallpaperAutoChange is an optional initial-install setup and remains disabled by default.
     -- hl.exec_cmd(UserScripts .. "/WallpaperAutoChange.sh " .. wallDIR)
     hl.exec_cmd(UserScripts .. "/4ndr0init.sh")
+    hl.exec_cmd(shell_quote(UserScripts .. "/gtkthemes"))
 
     -- Warm-spawn the dropdown terminal hidden in special:scratchpad
     hl.exec_cmd(scriptsDir .. "/Dropterminal.sh kitty &")

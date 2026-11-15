@@ -19,6 +19,8 @@ have_notify() {
   command -v notify-send >/dev/null 2>&1
 }
 
+# Prepare the output directory before Wallust opens any configured target.
+mkdir -p -- "$HOME/.config/ghostty"
 prompt_status=0
 choice=''
 if choice="$(wallust theme list | sed -e '1d' -e 's/^- //' | rofi -dmenu -i -p 'Select Global Theme')"; then
@@ -36,16 +38,12 @@ esac
 [[ -n "$choice" ]] || exit 0
 
 if ! wallust theme -- "$choice"; then
-  have_notify && notify-send -u critical -a ThemeChanger \
-    -h string:x-dunst-stack-tag:themechanger \
-    "Failed to apply theme" "${choice}"
+  if have_notify; then
+    notify-send -u critical -a ThemeChanger -h string:x-dunst-stack-tag:themechanger "Failed to apply theme" "$choice" || printf 'Theme failure notification could not be delivered.\n' >&2
+  fi
   printf 'Failed to apply theme: %s\n' "$choice" >&2
   exit 1
 fi
-
-have_notify && notify-send -a ThemeChanger \
-  -h string:x-dunst-stack-tag:themechanger \
-  "Global theme changed" "Selected: ${choice}"
 
 # Wallust writes these targets synchronously; treat missing or empty outputs as an incomplete transaction.
 mkdir -p "$HOME/.config/ghostty"
@@ -101,7 +99,7 @@ if [[ -x "$HOME/.config/hypr/scripts/Refresh.sh" ]]; then
 elif command -v waybar-msg >/dev/null 2>&1; then
   waybar-msg cmd reload
 else
-  if pkill -SIGUSR2 waybar 2>/dev/null; then
+  if pkill -SIGUSR2 -x -u "$(id -u)" -- waybar 2>/dev/null; then
     :
   else
     rc=$?
@@ -110,16 +108,21 @@ else
 fi
 
 # Ask running terminals to reload their generated configuration; absence is not an error.
-if pkill -SIGUSR1 -x kitty 2>/dev/null; then
+if pkill -SIGUSR1 -x -u "$(id -u)" -- kitty 2>/dev/null; then
   :
 else
   rc=$?
   ((rc == 1)) || exit "$rc"
 fi
 
-if pkill -SIGUSR2 -x ghostty 2>/dev/null; then
+if pkill -SIGUSR2 -x -u "$(id -u)" -- ghostty 2>/dev/null; then
   :
 else
   rc=$?
   ((rc == 1)) || exit "$rc"
+fi
+
+# A notification failure does not undo an otherwise successful theme update.
+if have_notify; then
+  notify-send -a ThemeChanger -h string:x-dunst-stack-tag:themechanger "Global theme changed" "Selected: $choice" || printf 'Theme applied; notification delivery failed.\n' >&2
 fi

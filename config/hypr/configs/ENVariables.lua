@@ -24,7 +24,8 @@ hl.env("XDG_CURRENT_SESSION", "Hyprland")
 -- QT Variables
 hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
-hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+-- Qt6ct supports the qt5ct key too; one value serves both generations.
+hl.env("QT_QPA_PLATFORMTHEME", "qt5ct")
 
 -- Elementary environment
 hl.env("ELM_DISPLAY", "wl")

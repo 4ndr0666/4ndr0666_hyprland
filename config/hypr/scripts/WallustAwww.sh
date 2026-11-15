@@ -94,6 +94,8 @@ if ! command -v wallust >/dev/null 2>&1; then
   exit 127
 fi
 
+# The configured target may exist even when Ghostty itself is not installed.
+mkdir -p -- "$HOME/.config/ghostty"
 if ! wallust run -s "$wallpaper_path"; then
   printf '%s\n' '[ERROR] Wallust failed; consumers will not be reloaded.' >&2
   exit 1
@@ -119,6 +121,18 @@ grep -Eq '^\s*color12:\s*#[0-9A-Fa-f]{6};$' "$rofi_colors" || {
   printf '%s\n' '[ERROR] Wallust Rofi palette failed structural validation.' >&2
   exit 1
 }
+
+# Preserve Ghostty normalization and its supported Linux GTK reload signal.
+ghostty_colors="$HOME/.config/ghostty/wallust.conf"
+if [[ -f "$ghostty_colors" ]]; then
+  sed -i -E 's/^(\s*palette\s*=\s*)([0-9]{1,2}):/\1\2=/' "$ghostty_colors"
+  if pkill -SIGUSR2 -x -u "$(id -u)" -- ghostty 2>/dev/null; then
+    :
+  else
+    rc=$?
+    ((rc == 1)) || { printf '[ERROR] Ghostty reload failed (exit %s).\n' "$rc" >&2; exit "$rc"; }
+  fi
+fi
 
 printf '%s\n' '[OK] Wallust generated and validated the canonical Waybar/Rofi palettes.'
 

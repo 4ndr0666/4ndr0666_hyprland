@@ -1,0 +1,15 @@
+{
+  "archive_sha256": "1c9a924cc53ffdf1bdf3e16e2849dc76afa78d98ded0f237acf7e2b5db295aae",
+  "uploaded_gtkthemes_sha256": "2b92fff6f10dc7cde7dae905029b17ad3cbfa5843ce9ead52e7a7e1b08e318da",
+  "files": {
+    "UserScripts/gtkthemes": "2b92fff6f10dc7cde7dae905029b17ad3cbfa5843ce9ead52e7a7e1b08e318da",
+    "configs/ENVariables.lua": "b38f2a6dc50a2ee7c79732cc3813d1d109930bad4388722f346d15108c37800d",
+    "configs/Startup_Apps.lua": "a5f72587cea8df2106fc7b55d97b86ebfdd3c2c293e73fde287430604fcdf220",
+    "initial-boot.sh": "555cc5e7ca9380286615e6171c496cacf43e8ab83dab45b9c065b5e727c3d50b",
+    "scripts/DarkLight.sh": "8eb993e0cc415bdb54cfd9484fb26e2a1bfbd5c87bc8aeb6f4612572f64e218a",
+    "scripts/WallustAwww.sh": "8050f104110bca425492c52fb37d5e612fae069205647e5cadbce3019b7e52ac",
+    "scripts/ThemeChanger.sh": "60ba2337db21f2e2a1de5d396345f7d4a79b46004c92ef838464485bc458ab8a"
+  },
+  "Qt_observed_before_sha256": "528edb81c0fedd8e79bfcc8fdb50da05ee4180ce0b33e010281af2e052f2698f",
+  "preferences": "Colorful-Dark/Colorful-Dark-Icons/Bibata-Modern-Ice, customKvantum# preserved. Agent chose NotoSans9 for generalUI with user authorization; fixed/terminal/editor fonts preserved."
+}
