@@ -116,7 +116,6 @@ Choose Hyprland Animations
 Choose Monitor Profiles
 Choose Rofi Themes
 Search for Keybinds
-Toggle Game Mode
 Rainbow Borders Mode
 EOF
 }
@@ -177,7 +176,6 @@ main() {
         "Choose Monitor Profiles") "$scriptsDir/MonitorProfiles.sh"; return $? ;;
         "Choose Rofi Themes") "$scriptsDir/RofiThemeSelector.sh"; return $? ;;
         "Search for Keybinds") "$scriptsDir/KeyBinds.sh"; return $? ;;
-        "Toggle Game Mode") "$scriptsDir/GameMode.sh"; return $? ;;
         "Rainbow Borders Mode") rainbow_borders_menu || return $? ;;
         *) return ;;
     esac
