@@ -34,12 +34,16 @@ def game_retirement_main(data):
                 if any(not isinstance(v, dict) or type(v.get('int')) is not int for v in values):
                     raise ValueError('Unexpected native blur option schema')
                 report['blur_options'] = dict(zip(['enabled', 'size', 'passes'], [v['int'] for v in values]))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        report['probe_error'] = str(error); status = 3
+    # Probe/schema failure must not discard the independent preservation check.
+    try:
         report['data_after'] = control_data_identities(home)
         report['profile_data_preserved'] = before == report['data_after']
         if not report['profile_data_preserved']:
             status = 3
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        report['probe_error'] = str(error); status = 3
+    except (OSError, ValueError, RuntimeError) as error:
+        report['preservation_error'] = str(error); status = 3
     state = home / '.local/state/gup-r7'; parents(home, state); state.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix='game-mode-review-', dir=state))
     if report['installation'].get('transaction'):
