@@ -142,7 +142,7 @@ if command -v waybar-msg >/dev/null 2>&1; then
     exit 1
   }
 elif pidof waybar >/dev/null 2>&1; then
-  killall -SIGUSR2 waybar >/dev/null 2>&1 || {
+  pkill -SIGUSR2 -x -u "$(id -u)" -- waybar >/dev/null 2>&1 || {
     printf '%s\n' '[ERROR] Waybar reload signal failed.' >&2
     exit 1
   }

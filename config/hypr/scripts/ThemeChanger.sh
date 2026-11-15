@@ -19,11 +19,17 @@ have_notify() {
   command -v notify-send >/dev/null 2>&1
 }
 
-# Prepare the output directory before Wallust opens any configured target.
-mkdir -p -- "$HOME/.config/ghostty"
+# Enumeration failure is not user cancellation.
+if themes="$(wallust theme list)"; then
+  :
+else
+  rc=$?
+  printf 'Unable to list Wallust themes (exit %s).\n' "$rc" >&2
+  exit "$rc"
+fi
 prompt_status=0
 choice=''
-if choice="$(wallust theme list | sed -e '1d' -e 's/^- //' | rofi -dmenu -i -p 'Select Global Theme')"; then
+if choice="$(printf '%s\n' "$themes" | sed -e '1d' -e 's/^- //' | rofi -dmenu -i -p 'Select Global Theme')"; then
   :
 else
   prompt_status=$?
@@ -37,6 +43,8 @@ esac
 
 [[ -n "$choice" ]] || exit 0
 
+# Prepare the output directory before Wallust opens any configured target.
+mkdir -p -- "$HOME/.config/ghostty"
 if ! wallust theme -- "$choice"; then
   if have_notify; then
     notify-send -u critical -a ThemeChanger -h string:x-dunst-stack-tag:themechanger "Failed to apply theme" "$choice" || printf 'Theme failure notification could not be delivered.\n' >&2

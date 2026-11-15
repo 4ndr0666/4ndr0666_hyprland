@@ -252,7 +252,11 @@ else:sys.exit(2)
         self.assertEqual(self.invoke('--plan')[0], 0)
         raw = builder.startup((ROOT / 'tests/fixtures/personal-paths/appearance-desktop/configs/Startup_Apps.lua').read_bytes()).decode()
         lua = "hl={}; calls={}; function hl.on(name,fn) fn() end; function hl.exec_cmd(cmd) table.insert(calls,cmd) end;\n" + raw.replace('return true', 'for _,cmd in ipairs(calls) do print(cmd) end')
-        result = subprocess.run(['lua', '-'], input=lua, text=True, capture_output=True, env=self.env, timeout=10)
+        source = self.root / 'startup-test.lua'
+        source.write_text(lua)
+        interpreter = next((shutil.which(name) for name in ['lua', 'lua5.4', 'texlua'] if shutil.which(name)), None)
+        self.assertIsNotNone(interpreter, 'A real Lua interpreter is required')
+        result = subprocess.run([interpreter, str(source)], text=True, capture_output=True, env=self.env, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         import shlex
         calls = result.stdout.splitlines()
@@ -342,6 +346,105 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(marker.exists(), exit_code == 0)
             self.assertNotIn('kvantummanager', (home / 'calls').read_text())
             self.assertIn('theme=PersonalCustom#', selection.read_text())
+
+
+class WallpaperConsumers(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='appearance-consumers-')
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name)
+        self.bin = self.home / 'bin'
+        self.bin.mkdir()
+        self.env = dict(os.environ, HOME=str(self.home), PATH=str(self.bin) + ':/usr/bin:/bin')
+        for name, text in {
+            'wallust': '#!/bin/sh\nprintf "wallust %s\\n" "$*" >> "$HOME/calls"\nif [ "$*" = "theme list" ]; then [ -z "$LIST_FAIL" ] || exit 7; printf "Themes\\n- aurora\\n"; else [ -z "$GENERATE_FAIL" ] || exit 8; fi\n',
+            'rofi': '#!/bin/sh\nprintf "rofi\\n" >> "$HOME/calls"\n[ -z "$CANCEL" ] || exit 1\nprintf "aurora\\n"\n',
+            'notify-send': '#!/bin/sh\nprintf "notify %s\\n" "$*" >> "$HOME/calls"\n[ -z "$NOTIFY_FAIL" ] || exit 9\n',
+            'hyprctl': '#!/bin/sh\nprintf "hyprctl %s\\n" "$*" >> "$HOME/calls"\n',
+            'waybar-msg': '#!/bin/sh\nprintf "waybar-msg %s\\n" "$*" >> "$HOME/calls"\n[ -z "$CONSUMER_FAIL" ] || exit 10\n',
+            'pkill': '#!/bin/sh\nprintf "pkill %s\\n" "$*" >> "$HOME/calls"\nexit 1\n',
+        }.items():
+            path = self.bin / name
+            path.write_text(text)
+            path.chmod(0o755)
+        for name, raw in [('.config/waybar/wallust/colors-waybar.css', '@define-color color0 #123456;\n'),
+                          ('.config/rofi/wallust/colors-rofi.rasi', 'color12: #123456;\nselected-normal-background: #000000;\nselected-normal-foreground: #ffffff;\n'),
+                          ('.config/kitty/kitty-themes/01-Wallust.conf', 'foreground #eeeeee\n'),
+                          ('.config/hypr/wallust/wallust-hyprland.conf', '$color0 = rgb(123456)\n'),
+                          ('.config/ghostty/wallust.conf', 'palette = 0:#123456\n')]:
+            path = self.home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(raw)
+        (self.home / 'wallpaper').write_text('image fixture')
+
+    def run_helper(self, name, *args):
+        result = subprocess.run(['bash', str(ROOT / 'config/hypr/scripts' / name), *args], env=self.env, capture_output=True, text=True, timeout=10)
+        calls = (self.home / 'calls').read_text() if (self.home / 'calls').exists() else ''
+        return result, calls
+
+    def test_theme_generation_failure_is_not_success_or_consumer_reload(self):
+        self.env['GENERATE_FAIL'] = '1'
+        result, calls = self.run_helper('ThemeChanger.sh')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('Global theme changed', calls)
+        self.assertNotIn('hyprctl', calls)
+        self.assertNotIn('pkill', calls)
+
+    def test_theme_list_failure_and_cancellation_are_distinct(self):
+        self.env['LIST_FAIL'] = '1'
+        result, calls = self.run_helper('ThemeChanger.sh')
+        self.assertEqual(result.returncode, 7)
+        self.assertNotIn('rofi', calls)
+        self.env.pop('LIST_FAIL')
+        self.env['CANCEL'] = '1'
+        result, calls = self.run_helper('ThemeChanger.sh')
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn('wallust theme --', calls)
+        self.assertNotIn('hyprctl', calls)
+
+    def test_missing_target_and_consumer_failure_do_not_emit_success(self):
+        target = self.home / '.config/kitty/kitty-themes/01-Wallust.conf'
+        before = target.read_bytes()
+        target.unlink()
+        result, calls = self.run_helper('ThemeChanger.sh')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('Global theme changed', calls)
+        target.write_bytes(before)
+        self.env['CONSUMER_FAIL'] = '1'
+        result, calls = self.run_helper('ThemeChanger.sh')
+        self.assertEqual(result.returncode, 10)
+        self.assertNotIn('Global theme changed', calls)
+
+    def test_optional_notification_failure_retains_generated_and_reloaded_success(self):
+        self.env['NOTIFY_FAIL'] = '1'
+        result, calls = self.run_helper('ThemeChanger.sh')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(calls.index('hyprctl reload'), calls.index('Global theme changed'))
+        self.assertIn('palette = 0=#123456', (self.home / '.config/ghostty/wallust.conf').read_text())
+        signals = [line for line in calls.splitlines() if line.startswith('pkill')]
+        self.assertTrue(signals)
+        self.assertTrue(all('-x -u ' + str(os.getuid()) in row for row in signals))
+        self.assertIn('notification delivery failed', result.stderr)
+
+    def test_wallpaper_keeps_ghostty_normalization_and_scoped_reload(self):
+        result, calls = self.run_helper('WallustAwww.sh', str(self.home / 'wallpaper'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('palette = 0=#123456', (self.home / '.config/ghostty/wallust.conf').read_text())
+        self.assertIn('pkill -SIGUSR2 -x -u ' + str(os.getuid()) + ' -- ghostty', calls)
+        self.assertIn('waybar-msg cmd reload', calls)
+
+    def test_wallpaper_generator_failure_and_invalid_palette_skip_all_reload(self):
+        self.env['GENERATE_FAIL'] = '1'
+        result, calls = self.run_helper('WallustAwww.sh', str(self.home / 'wallpaper'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('pkill', calls)
+        self.assertNotIn('waybar-msg', calls)
+        self.env.pop('GENERATE_FAIL')
+        (self.home / '.config/waybar/wallust/colors-waybar.css').write_text('invalid palette')
+        result, calls = self.run_helper('WallustAwww.sh', str(self.home / 'wallpaper'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('pkill', calls)
+        self.assertNotIn('waybar-msg', calls)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
