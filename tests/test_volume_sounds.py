@@ -44,9 +44,10 @@ with (Path(os.environ['HOME'])/'calls').open('a') as f:f.write(json.dumps([name,
 sys.exit(7 if name in os.environ.get('FAIL_PLAYERS','').split(',') else 0)
 '''
 NOTIFY=r'''#!/usr/bin/env python3
-import json,os,sys
+import json,os,sys,time
 from pathlib import Path
 with (Path(os.environ['HOME'])/'calls').open('a') as f:f.write(json.dumps(['notify-send',*sys.argv[1:]])+'\n')
+if os.environ.get('NOTIFY_STALL'):time.sleep(30)
 sys.exit(6 if os.environ.get('NOTIFY_FAIL') else 0)
 '''
 FIND=r'''#!/usr/bin/env python3
@@ -141,6 +142,11 @@ class Audio(unittest.TestCase):
         directory=self.home/'.local/bin';directory.mkdir(parents=True);link=directory/'volume';link.symlink_to(self.scripts/'Volume.sh')
         p=subprocess.run(['bash',str(link),'--inc'],env=self.env,cwd=self.home,capture_output=True,text=True,timeout=10)
         self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.get_state('speaker')['level'],55)
+        self.assertTrue(any(a[0]=='pw-play' for a in self.calls()))
+
+    def test_notification_timeout_keeps_volume_result_and_feedback_sound(self):
+        p=self.invoke('Volume.sh','--inc',NOTIFY_STALL='1');self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(self.get_state('speaker')['level'],55);self.assertEqual(len(self.setters()),1)
         self.assertTrue(any(a[0]=='pw-play' for a in self.calls()))
 
     def test_busy_lock_and_linked_lock_refuse_before_audio_action(self):

@@ -66,5 +66,5 @@ if command -v notify-send >/dev/null; then
     title=Screen; [[ $kind == keyboard ]] && title=Keyboard
     hints=(-h string:x-canonical-private-synchronous:brightness_notif -h "int:value:$level")
     [[ $kind == keyboard ]] && hints+=(-h boolean:SWAYNC_BYPASS_DND:true)
-    notify-send -e "${hints[@]}" -u low -i "$icon" -- "$title" "Brightness: ${level}%" || printf '%s\n' 'Brightness changed; notification unavailable.' >&2
+    timeout 5 notify-send -e "${hints[@]}" -u low -i "$icon" -- "$title" "Brightness: ${level}%" || printf '%s\n' 'Brightness changed; notification unavailable.' >&2
 fi

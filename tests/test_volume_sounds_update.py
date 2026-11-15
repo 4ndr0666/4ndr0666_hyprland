@@ -32,6 +32,8 @@ class Receiving(unittest.TestCase):
         fixtures.Audio.setUp(self);self.root=self.scripts.parent
         for name in ['Volume.sh','Sounds.sh']:
             (self.scripts/name).write_bytes((ROOT/'tests/fixtures/personal-paths/volume-sounds-desktop/scripts'/name).read_bytes())
+        for name in ['MediaCtrl.sh','Backlight.sh']:
+            p=self.scripts/name;p.write_bytes(builder.parent.blob(builder.BASE,'config/hypr/scripts/'+name));p.chmod(0o755)
         for name in ['UserConfigs','animations','Monitor_Profiles']:(self.root/name).mkdir()
         for name in ['UserConfigs/UserAnimations.lua','monitors.lua','workspaces.lua']:(self.root/name).write_text('-- personal data\nreturn true\n')
         (self.root/'hyprland.lua').write_bytes((ROOT/'tests/fixtures/workspace-pinning/desktop-current-hyprland.lua').read_bytes())
@@ -57,11 +59,11 @@ class Receiving(unittest.TestCase):
             pin,name=line.split('  ',1);self.assertEqual(hashlib.sha256(blobs[name]).hexdigest(),pin);pins[name]=pin
         self.assertEqual(set(pins),set(blobs)-{'SHA256SUMS'});return json.loads(blobs['report.json']),archive,blobs
 
-    def test_only_two_helpers_change_literal_before_bodies_and_no_audio_actions(self):
+    def test_four_helpers_change_literal_before_bodies_and_no_audio_actions(self):
         code,out,err=self.invoke();self.assertEqual(code,0,out+err);r,_,blobs=self.report(out);after=self.inventory()
-        self.assertEqual({k for k in set(after)|set(self.before) if after.get(k)!=self.before.get(k)},{'scripts/Volume.sh','scripts/Sounds.sh'})
-        for name in ['Volume.sh','Sounds.sh']:self.assertEqual(blobs['helper-before/'+name],self.before['scripts/'+name][0])
-        self.assertEqual(len(r['file_journal']['rows']),2);self.assertTrue(r['helper_capture_consistent']);self.assertTrue(r['profile_data_preserved']);self.assertTrue(r['mutating_dependencies_present']);self.assertTrue(r['sound_player_present'])
+        self.assertEqual({k for k in set(after)|set(self.before) if after.get(k)!=self.before.get(k)},{'scripts/Volume.sh','scripts/Sounds.sh','scripts/MediaCtrl.sh','scripts/Backlight.sh'})
+        for name in ['Volume.sh','Sounds.sh','MediaCtrl.sh','Backlight.sh']:self.assertEqual(blobs['helper-before/'+name],self.before['scripts/'+name][0])
+        self.assertEqual(len(r['file_journal']['rows']),4);self.assertTrue(r['helper_capture_consistent']);self.assertTrue(r['profile_data_preserved']);self.assertTrue(r['mutating_dependencies_present']);self.assertTrue(r['sound_player_present'])
         self.assertEqual(r['observations']['speaker']['command']['stdout'],'50 %\n');self.assertEqual(r['observations']['volume_feedback_file']['status'],'RESOLVED')
         calls=fixtures.Audio.calls(self);self.assertTrue(calls)
         self.assertFalse(any(c[0]=='pamixer' and any(v in c for v in ['-i','-d','-m','-u']) or c[0] in ['notify-send','pw-play','paplay','aplay'] for c in calls))

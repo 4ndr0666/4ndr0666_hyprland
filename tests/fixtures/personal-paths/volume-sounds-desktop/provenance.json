@@ -10,6 +10,16 @@
       "sha256": "128660da252bbec0ed25ecc1532ab79f1ccc7ed6eb6821eafc800852f104f792",
       "mode": 493,
       "source": "/workspace/work/startup-native-review-20261114/matched-native/scripts/Sounds.sh"
+    },
+    "scripts/MediaCtrl.sh": {
+      "sha256": "ca3336692ed4f933f2c1fa33921dbbdb56f53dcc23258086b0fdd8cfc90be630",
+      "source": "Prior installed6ec05c66 helper, verified by latest native archive",
+      "mode": 493
+    },
+    "scripts/Backlight.sh": {
+      "sha256": "fed046128a9e0ab636b31aad916ad2461fc145449ae3561c1924a32698614322",
+      "source": "Prior installed6ec05c66 helper, verified by latest native archive",
+      "mode": 493
     }
   },
   "volume_feedback_preference": "Keep volume feedback sounds"

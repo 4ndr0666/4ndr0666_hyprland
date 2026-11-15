@@ -47,9 +47,10 @@ elif a[:1]==['metadata']:
 else:sys.exit(3)
 '''
 NOTIFY=r'''#!/usr/bin/env python3
-import json,os,sys
+import json,os,sys,time
 from pathlib import Path
 with (Path(os.environ['HOME'])/'calls').open('a') as f:f.write(json.dumps(['notify-send',*sys.argv[1:]])+'\n')
+if os.environ.get('NOTIFY_STALL'):time.sleep(30)
 sys.exit(6 if os.environ.get('NOTIFY_FAIL') else 0)
 '''
 
@@ -141,6 +142,13 @@ class Controls(unittest.TestCase):
         for name in ['Brightness.sh','BrightnessKbd.sh','MediaCtrl.sh']:
             p=self.run_script(name,'--inc' if name!='MediaCtrl.sh' else '--nxt',PATH=str(limited))
             self.assertEqual(p.returncode,127,p.stderr);self.assertIn('is missing',p.stderr);self.assertEqual(self.calls(),[])
+
+    def test_optional_notification_timeout_cannot_hang_media_or_backlight(self):
+        for name,flag in [('MediaCtrl.sh','--nxt'),('Brightness.sh','--inc')]:
+            self.clear_calls();p=self.run_script(name,flag,NOTIFY_STALL='1');self.assertEqual(p.returncode,0,p.stderr)
+            calls=self.calls();self.assertEqual(sum(c[0]=='notify-send' for c in calls),1)
+            if name=='MediaCtrl.sh':self.assertEqual(sum(c==['playerctl','next'] for c in calls),1)
+            else:self.assertEqual(sum('set' in c for c in calls),1)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

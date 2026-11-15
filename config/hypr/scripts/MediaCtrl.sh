@@ -39,5 +39,5 @@ if command -v notify-send >/dev/null; then
     music_icon=audio-x-generic-symbolic
     image="$HOME/.config/swaync/icons/music.png"
     [[ -f "$image" ]] && music_icon="$image"
-    notify-send -e -u low -i "$music_icon" -- "$title" "$message" || printf '%s\n' 'Playback command completed; notification unavailable.' >&2
+    timeout 5 notify-send -e -u low -i "$music_icon" -- "$title" "$message" || printf '%s\n' 'Playback command completed; notification unavailable.' >&2
 fi

@@ -77,7 +77,7 @@ finish_change() {
     local title=" $label Level:" message=" ${level}%"
     [[ $muted == false && $level != 0 ]] || message=' Muted'
     if command -v notify-send >/dev/null; then
-        notify-send -e -h "int:value:$level" -h string:x-canonical-private-synchronous:volume_notif \
+        timeout 5 notify-send -e -h "int:value:$level" -h string:x-canonical-private-synchronous:volume_notif \
             -h boolean:SWAYNC_BYPASS_DND:true -u low -i "$icon" -- "$title" "$message" || printf '%s\n' 'Volume changed; notification unavailable.' >&2
     fi
     if [[ $feedback == true && $label == Volume && $muted == false && $level != 0 ]]; then
