@@ -108,10 +108,10 @@ else:sys.exit(2)
         # Ignore audit/state output, not user configuration or resources.
         return {str(p.relative_to(self.home)): (p.read_bytes(), p.stat().st_mode & 0o777) for root in [self.home / '.config', self.home / '.local/share'] for p in root.rglob('*') if p.is_file()}
 
-    def invoke(self, *args, host='theworkpc'):
+    def invoke(self, *args, host='theworkpc', entry='appearance_main'):
         output, error = io.StringIO(), io.StringIO()
         with mock.patch.object(socket, 'gethostname', return_value=host), mock.patch.object(Path, 'home', return_value=self.home), mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(sys, 'argv', [str(self.script), *args]), contextlib.redirect_stdout(output), contextlib.redirect_stderr(error):
-            code = self.ns['appearance_main'](self.data)
+            code = self.ns[entry](self.data)
         return code, output.getvalue(), error.getvalue()
 
     def report(self, output):
@@ -297,6 +297,54 @@ else:sys.exit(2)
         calls = (self.root / 'calls').read_text()
         self.assertEqual(calls.count('reset org.gnome.desktop.interface '), 4)
         self.assertEqual(json.loads(self.settings.read_text()), self.initial_settings)
+
+    def test_qt_followup_changes_one_font_field_without_gtk_write_or_reload(self):
+        self.assertEqual(self.invoke()[0], 0)
+        path = self.home / '.config/qt6ct/qt6ct.conf'
+        path.write_bytes(path.read_bytes().replace(b'Noto Sans,9,-1,5,50,', b'Noto Sans,9,-1,5,400,'))
+        before = self.inventory()
+        settings_before = self.settings.read_bytes()
+        (self.root / 'calls').write_text('')
+        code, out, err = self.invoke(entry='qt_followup_main')
+        self.assertEqual(code, 0, err + out)
+        report = self.report(out)
+        after = self.inventory()
+        self.assertEqual({name for name in before if before[name] != after[name]}, {'.config/qt6ct/qt6ct.conf'})
+        self.assertEqual(path.read_bytes(), before['.config/qt6ct/qt6ct.conf'][0].replace(b'Noto Sans,9,-1,5,400,', b'Noto Sans,9,-1,5,50,'))
+        self.assertEqual(len(report['file_journal']['rows']), 1)
+        self.assertEqual(self.settings.read_bytes(), settings_before)
+        calls = (self.root / 'calls').read_text()
+        self.assertNotIn('set org.gnome', calls)
+        self.assertNotIn('hyprctl reload', calls)
+        self.assertEqual(self.invoke(entry='qt_followup_main')[0], 0)
+        self.assertEqual(self.inventory(), after)
+        journal = Path(report['installation']['transaction']) / 'journal.json'
+        self.assertEqual(self.invoke('--rollback', str(journal), entry='qt_followup_main')[0], 0)
+        self.assertEqual(self.inventory(), before)
+
+    def test_qt_followup_preserves_new_personal_choice_and_plan_is_readonly(self):
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(self.invoke('--plan', entry='qt_followup_main')[0], 0)
+        path = self.home / '.config/qt6ct/qt6ct.conf'
+        path.write_bytes(path.read_bytes().replace(b'Noto Sans,9,', b'Noto Sans,11,'))
+        before = self.inventory()
+        code, out, err = self.invoke(entry='qt_followup_main')
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.inventory(), before)
+
+    def test_qt_probe_oracle_requires_unwrapped_engine_and_normal_weight(self):
+        check = self.ns['qt_probe_matches']
+        for version, normal in [(5, 50), (6, 400)]:
+            good = {'style': 'qt5ct-style' if version == 5 else 'qt6ct-style',
+                    'style_chain_complete': True, 'effective_style': 'kvantum',
+                    'qt_version': str(version) + '.0.0', 'icon_theme': 'Colorful-Dark-Icons',
+                    'folder_icon_resolves': True, 'requested_font': 'Noto Sans', 'resolved_font': 'Noto Sans',
+                    'point_size': 9, 'font_weight': normal, 'resolved_font_weight': normal, 'render_saved': True}
+            self.assertTrue(check(good, version))
+            for changes in [{'effective_style': 'fusion'}, {'style_chain_complete': False},
+                            {'font_weight': 900}, {'resolved_font_weight': 900}, {'render_saved': False}]:
+                self.assertFalse(check({**good, **changes}, version))
+        self.assertFalse(check(None, 6))
 
     def test_actual_lua_startup_resolves_local_quoted_helper_and_keeps_apps(self):
         self.assertEqual(self.invoke('--plan')[0], 0)

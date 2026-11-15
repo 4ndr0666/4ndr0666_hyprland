@@ -56,7 +56,7 @@ def metadata(ref):
     return data
 
 
-def build(ref, output):
+def build(ref, output, qt_followup=False):
     ref = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', ref + '^{commit}'], text=True).strip()
     data = metadata(ref)
     config = {'candidate': ref, 'allow_package_install': False, 'required_commands': [], 'require_prompt_toolkit': False,
@@ -64,11 +64,14 @@ def build(ref, output):
               'description': 'Repair reviewed desktop appearance paths, preserve personal files, apply shared GTK preferences and collect bounded native GTK/Qt evidence. Missing official theme assets may be downloaded with a pinned SHA256; no packages or services are installed/restarted.',
               'help_epilog': 'Common commands:\n  python3 update.py                  # discover, repair, apply preferences and collect evidence\n  python3 update.py --plan           # check file policy only; no download or preference writes\n  python3 update.py --rollback FILE  # guarded config recovery; leaves added theme assets\n  python3 update.py --restore-gtk FILE  # restore the printed preference journal if values still match',
               'scope': 'Reviewed appearance helpers/startup/environment plus surgical Qt settings and missing custom Kvantum resources. Keep other applications, geometry, bindings, fonts and hyprcat.'}
+    if qt_followup:
+        config.update(description='Repair Qt6 normal font weight and inspect actual Qt5/Qt6 proxy/base styles. Only the Qt6 general-font field may change; no GTK writes, downloads, reload, packages or daemon actions.', scope='Qt6 general-font serialization only; other reviewed files remain anchors.', help_epilog='Common commands:\n  python3 update.py                  # correct font format and collect Qt evidence\n  python3 update.py --plan           # inspect only\n  python3 update.py --rollback FILE  # restore the printed one-file journal')
     encoded = base64.b64encode(json.dumps({'metadata': data, 'config': config}, sort_keys=True, separators=(',', ':')).encode()).decode()
     raw = '#!/usr/bin/env python3\n'
     for name in ['user_tools_update_runtime.py', 'personal_path_update_runtime.py', 'refresh_native_probe_runtime.py', 'appearance_profile.py', 'appearance_update_runtime.py']:
         raw += parent.blob(ref, 'scripts/' + name).decode() + '\n'
-    raw += 'PERSONAL=json.loads(base64.b64decode("' + encoded + '"))\nif __name__=="__main__":\n    raise SystemExit(appearance_main(PERSONAL))\n'
+    entry = 'qt_followup_main' if qt_followup else 'appearance_main'
+    raw += 'PERSONAL=json.loads(base64.b64decode("' + encoded + '"))\nif __name__=="__main__":\n    raise SystemExit(' + entry + '(PERSONAL))\n'
     raw = raw.encode()
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -83,5 +86,6 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--source-ref', required=True)
     cli.add_argument('--output', required=True, type=Path)
+    cli.add_argument('--qt-followup', action='store_true')
     args = cli.parse_args()
-    print(json.dumps(build(args.source_ref, args.output), indent=2))
+    print(json.dumps(build(args.source_ref, args.output, args.qt_followup), indent=2))

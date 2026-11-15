@@ -19,7 +19,7 @@ def qt_profile_matches(text, version):
     return (parser.get('Appearance', 'style', fallback='').lower() == 'kvantum'
             and parser.get('Appearance', 'icon_theme', fallback='') == GTK_VALUES['icon-theme']
             and parser.get('Appearance', 'custom_palette', fallback='false').lower() == 'false'
-            and parser.get('Fonts', 'general', fallback='').strip('"').split(',')[:2] == ['Noto Sans', '9'])
+            and parser.get('Fonts', 'general', fallback='').strip('"').split(',')[:5] == ['Noto Sans', '9', '-1', '5', '50'])
 
 
 def edit_qt_preferences(text, version):
@@ -33,7 +33,9 @@ def edit_qt_preferences(text, version):
         raise ValueError('Unreviewed Qt icon preference; preserved')
     if parser.get('Appearance', 'custom_palette', fallback='false').lower() != 'false':
         raise ValueError('Personal Qt palette is enabled; preserved')
-    weight = 50 if version == 5 else 400
+    # Ten-field QFont strings use Qt5 serialization even when read by Qt6.
+    # Qt6 maps legacy weight50 to normal400; legacy400 becomes black900.
+    weight = 50
     updates = {'Appearance': {'style': 'kvantum', 'icon_theme': GTK_VALUES['icon-theme']},
                'Fonts': {'general': f'"Noto Sans,9,-1,5,{weight},0,0,0,0,0"'}}
     newline = '\r\n' if '\r\n' in text else '\n'

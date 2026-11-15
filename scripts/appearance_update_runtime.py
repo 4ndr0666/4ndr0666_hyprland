@@ -248,6 +248,27 @@ def apply_gtk(helper, journal):
     return record
 
 
+def qt_probe_matches(actual, version):
+    # Proxy style names are not the underlying engine. Require an inspected,
+    # complete chain and actual normal requested/resolved font weights too.
+    if not isinstance(actual, dict) or version not in (5, 6):
+        return False
+    if not isinstance(actual.get('effective_style'), str):
+        return False
+    normal_weight = 50 if version == 5 else 400
+    return (actual.get('style_chain_complete') is True
+            and actual.get('effective_style', '').lower() == 'kvantum'
+            and str(actual.get('qt_version', '')).split('.')[0] == str(version)
+            and actual.get('icon_theme') == GTK_VALUES['icon-theme']
+            and actual.get('folder_icon_resolves') is True
+            and actual.get('requested_font') == 'Noto Sans'
+            and actual.get('resolved_font') == 'Noto Sans'
+            and actual.get('point_size') == 9
+            and actual.get('font_weight') == normal_weight
+            and actual.get('resolved_font_weight') == normal_weight
+            and actual.get('render_saved') is True)
+
+
 def qt_runtime_probes(data, home, out):
     rows = []
     source = out / 'qt_probe.cpp'
@@ -278,7 +299,7 @@ def qt_runtime_probes(data, home, out):
         try:
             actual = json.loads(child.stdout)
             row['observed'] = actual
-            passed = child.returncode == 0 and actual['style'].lower() == 'kvantum' and actual['icon_theme'] == GTK_VALUES['icon-theme'] and actual['folder_icon_resolves'] and actual['requested_font'] == 'Noto Sans' and actual['resolved_font'] == 'Noto Sans' and actual['point_size'] == 9 and actual.get('render_saved')
+            passed = child.returncode == 0 and qt_probe_matches(actual, version)
             row['status'] = 'OFFSCREEN_VERIFIED_VISUAL_PENDING' if passed else 'PREFERENCE_OR_PROVIDER_MISMATCH'
         except (ValueError, KeyError, TypeError) as error:
             row.update(status='INVALID_PROBE_RESULT', error=str(error))
@@ -458,3 +479,76 @@ def appearance_main(data):
     except (OSError, ValueError, RuntimeError, configparser.Error) as error:
         print('Appearance operation stopped:', error, file=sys.stderr)
         return 1
+
+
+def select_qt_followup(data, config, home):
+    selected = appearance_config(data, config, home)
+    payload = json.loads(base64.b64decode(selected['payload']))
+    destination = '.config/qt6ct/qt6ct.conf'
+    narrowed = {}
+    for name, row in payload.items():
+        if name == destination:
+            before_bytes = read_bounded_config(home / name)
+            parsed = ini_preferences(before_bytes.decode())
+            expected_font = '"Noto Sans,9,-1,5,50,0,0,0,0,0"'
+            old_font = '"Noto Sans,9,-1,5,400,0,0,0,0,0"'
+            actual_font = parsed.get('Fonts', 'general', fallback='')
+            if (parsed.get('Appearance', 'style', fallback='') != 'kvantum'
+                    or parsed.get('Appearance', 'icon_theme', fallback='') != GTK_VALUES['icon-theme']
+                    or actual_font not in {old_font, expected_font}
+                    or before_bytes.count(actual_font.encode()) != 1):
+                raise ValueError('Unreviewed Qt6 appearance/font choice; preserved')
+            expected_bytes = before_bytes.replace(actual_font.encode(), expected_font.encode(), 1)
+            if base64.b64decode(row['data']) != expected_bytes:
+                raise ValueError('Followup exceeds the one-field font scope; preserved')
+            narrowed[name] = row
+        else:
+            before = row['before']
+            if before.get('kind') != 'file' or before.get('sha256') != row['sha256']:
+                raise ValueError('Prior appearance repair differs; preserved: ' + name)
+            selected['anchors'][name] = before
+    raw = json.dumps(narrowed, sort_keys=True, separators=(',', ':')).encode()
+    selected.update(payload=base64.b64encode(raw).decode(), payload_sha256=digest(raw))
+    return selected
+
+
+def qt_followup_main(data):
+    # Dedicated followup: only Qt6 general-font serialization can change. No
+    # GSettings write, asset download, compositor reload or helper execution.
+    configure = lambda config, home: select_qt_followup(data['metadata'], config, home)
+    if len(sys.argv) > 1:
+        return main(data['config'], configure)
+    output, error = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(error):
+        status = main(data['config'], configure)
+    report = {'candidate': data['metadata']['candidate'], 'purpose': 'qt-font-followup',
+              'installation': json.loads(output.getvalue()) if output.getvalue().strip() else {'status': 'PRECHECK_STOPPED'},
+              'diagnostic': error.getvalue(), 'certification': 'NOT_CERTIFIED',
+              'scope': 'Qt6 general-font serialization only. All other reviewed files are anchors. Observe real proxy/base-style and font weights; no GTK writes, downloads, reload or daemon action.'}
+    home = Path.home()
+    state = home / '.local/state/gup-r7/appearance'
+    try:
+        parents(home, state)
+        state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if state.is_symlink() or state.stat().st_uid != os.getuid() or os.geteuid() == 0:
+            raise ValueError('Untrusted appearance evidence directory')
+        out = Path(tempfile.mkdtemp(prefix='qt-followup-', dir=state))
+        if status == 0:
+            report['qt_preferences'] = qt_preferences(home)
+            report['gtk_effective_values'] = gtk_snapshot()
+            report['qt_probes'] = qt_runtime_probes(data['metadata'], home, out)
+            report['session_commands'] = [bounded_probe(argv) for argv in [['hyprctl', 'configerrors'], ['hyprctl', 'version']]]
+            clean = report['session_commands'][0].get('exit') == 0 and not report['session_commands'][0].get('timed_out') and not report['session_commands'][0].get('stdout', '').strip()
+            report['runtime_status'] = 'QT_OFFSCREEN_VERIFIED_VISUAL_PENDING' if clean and all(row['status'] == 'OFFSCREEN_VERIFIED_VISUAL_PENDING' for row in report['qt_probes']) else 'NATIVE_ACCEPTANCE_INCOMPLETE'
+            if not clean:
+                status = 3
+        if report['installation'].get('transaction'):
+            report['file_journal'] = json.loads((Path(report['installation']['transaction']) / 'journal.json').read_text())
+        archive = appearance_bundle(out, report)
+        print(json.dumps({key: report[key] for key in ['installation', 'runtime_status', 'diagnostic'] if key in report}, indent=2))
+        print('Return archive:', archive)
+        print('SHA256:', digest(archive.read_bytes()))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print('Qt followup evidence incomplete:', exc, file=sys.stderr)
+        return 3
+    return status
