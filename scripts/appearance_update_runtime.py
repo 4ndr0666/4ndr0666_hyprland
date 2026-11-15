@@ -293,7 +293,15 @@ def qt_runtime_probes(data, home, out):
         # configs read-only; ct plugins read them at construction, no GUI editor.
         env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QPA_PLATFORMTHEME='qt5ct')
         env.pop('QT_STYLE_OVERRIDE', None)
-        child = subprocess.run([str(executable), str(out / f'qt{version}.png')], env=env, capture_output=True, text=True, timeout=20)
+        argv = [str(executable), str(out / f'qt{version}.png')]
+        try:
+            child = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            row['run'] = {'argv': argv, 'error': str(error), 'exit': None,
+                          'timed_out': isinstance(error, subprocess.TimeoutExpired)}
+            row['status'] = 'RUN_TIMED_OUT' if isinstance(error, subprocess.TimeoutExpired) else 'RUN_FAILED'
+            rows.append(row)
+            continue
         row['run'] = {'argv': [str(executable), str(out / f'qt{version}.png')], 'exit': child.returncode, 'stdout': child.stdout, 'stderr': child.stderr,
                       'environment_overrides': {'QT_QPA_PLATFORM': 'offscreen', 'QT_QPA_PLATFORMTHEME': 'qt5ct', 'QT_STYLE_OVERRIDE': None}}
         try:
@@ -535,7 +543,10 @@ def qt_followup_main(data):
         out = Path(tempfile.mkdtemp(prefix='qt-followup-', dir=state))
         if status == 0:
             report['qt_preferences'] = qt_preferences(home)
-            report['gtk_effective_values'] = gtk_snapshot()
+            try:
+                report['gtk_effective_values'] = gtk_snapshot()
+            except (OSError, ValueError) as error:
+                report['gtk_observation_error'] = str(error)
             report['qt_probes'] = qt_runtime_probes(data['metadata'], home, out)
             report['session_commands'] = [bounded_probe(argv) for argv in [['hyprctl', 'configerrors'], ['hyprctl', 'version']]]
             clean = report['session_commands'][0].get('exit') == 0 and not report['session_commands'][0].get('timed_out') and not report['session_commands'][0].get('stdout', '').strip()

@@ -346,6 +346,19 @@ else:sys.exit(2)
                 self.assertFalse(check({**good, **changes}, version))
         self.assertFalse(check(None, 6))
 
+    def test_qt_probe_timeout_remains_typed_and_other_generation_is_attempted(self):
+        out = self.root / 'probe-timeouts'
+        out.mkdir()
+        calls = []
+        def timeout(argv, **kwargs):
+            calls.append(argv)
+            raise subprocess.TimeoutExpired(argv, 20)
+        with mock.patch.dict(self.g, {'bounded_probe': lambda *a, **k: {'exit': 0, 'stdout': '', 'stderr': ''}}), mock.patch('shutil.which', return_value='/stub/tool'), mock.patch('subprocess.run', side_effect=timeout):
+            rows = self.ns['qt_runtime_probes'](self.data['metadata'], self.home, out)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual([row['status'] for row in rows], ['RUN_TIMED_OUT', 'RUN_TIMED_OUT'])
+        self.assertTrue(all(row['run']['timed_out'] and row['run']['exit'] is None for row in rows))
+
     def test_actual_lua_startup_resolves_local_quoted_helper_and_keeps_apps(self):
         self.assertEqual(self.invoke('--plan')[0], 0)
         raw = builder.startup((ROOT / 'tests/fixtures/personal-paths/appearance-desktop/configs/Startup_Apps.lua').read_bytes()).decode()
