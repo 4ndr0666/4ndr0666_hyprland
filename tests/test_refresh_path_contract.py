@@ -125,4 +125,41 @@ class RefreshPaths(unittest.TestCase):
      journal=Path(result['transaction'])/'journal.json';self.assertEqual(invoke()[0],0);self.assertEqual(t.inventory(),after);self.assertEqual(invoke('--rollback',str(journal))[0],0);self.assertEqual(t.inventory(),before)
     finally:t.doCleanups()
   finally:C.tearDownClass()
+ def test_native_probe_reports_active_disabled_failure_and_precheck(self):
+  spec=importlib.util.spec_from_file_location('native_fixture',ROOT/'tests/test_personal_path_update.py');mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);C=mod.PersonalReceiverTests;C.setUpClass()
+  try:
+   for case in ['active','disabled','probe-failure','unreviewed']:
+    t=C();t.setUp()
+    try:
+     for name in builder.variants(self.ref):
+      path=t.hypr/name
+      if name.endswith('RainbowBorders.sh.bak'):continue
+      data=(ROOT/'tests/fixtures/personal-paths/refresh-desktop'/name).read_bytes();path.parent.mkdir(exist_ok=True,parents=True);path.write_bytes(data);path.chmod(0o755)
+     if case=='disabled':(t.hypr/'UserScripts/RainbowBorders.sh').rename(t.hypr/'UserScripts/RainbowBorders.sh.bak')
+     if case=='unreviewed':(t.hypr/'scripts/Refresh.sh').write_text('new user edit\n')
+     artifact=self.base/('native-'+case+'.py');builder.build(self.ref,artifact);ns=runpy.run_path(str(artifact),run_name='fixture_library');calls=[]
+     def fake(argv,timeout=15):
+      calls.append(argv);self.assertIn(argv[0],['hyprctl','bash'])
+      if argv[0]=='bash':self.assertEqual(argv[1],str(t.hypr/'UserScripts/RainbowBorders.sh'))
+      out='ok\n' if argv[-1]=='reload' else '[]' if argv[-1] in ['binds','instances'] else ''
+      return {'argv':argv,'exit':23 if case=='probe-failure' and argv[0]=='bash' else 0,'stdout':out,'stderr':''}
+     out=io.StringIO();err=io.StringIO();before=t.inventory()
+     with patch.object(Path,'home',return_value=t.home),patch.object(socket,'gethostname',return_value='theworkpc'),patch.dict(os.environ,{'HOME':str(t.home),'XDG_STATE_HOME':str(t.home/'.local/state')}),patch.object(sys,'argv',[str(artifact)]),patch.dict(ns['refresh_native_main'].__globals__,{'bounded_probe':fake}),contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):rc=ns['refresh_native_main'](ns['PERSONAL'])
+     self.assertEqual(rc,1 if case=='unreviewed' else 3 if case=='probe-failure' else 0,err.getvalue())
+     import tarfile
+     archive=Path(next(x.removeprefix('Return archive: ') for x in out.getvalue().splitlines() if x.startswith('Return archive: ')))
+     with tarfile.open(archive) as tar:blobs={m.name:tar.extractfile(m).read() for m in tar.getmembers()}
+     for line in blobs['SHA256SUMS'].decode().splitlines():pin,name=line.split('  ',1);self.assertEqual(hashlib.sha256(blobs[name]).hexdigest(),pin)
+     report=json.loads(blobs['report.json'])
+     if case=='unreviewed':self.assertEqual(calls,[]);self.assertEqual(t.inventory(),before)
+     elif case=='disabled':self.assertEqual(report['border']['status'],'DISABLED_PRESERVED');self.assertFalse(any(x[0]=='bash' for x in calls));self.assertFalse((t.hypr/'UserScripts/RainbowBorders.sh').exists())
+     else:self.assertEqual(report['border']['status'],'ONE_SHOT_FAILED' if case=='probe-failure' else 'ONE_SHOT_IPC_VERIFIED_VISUAL_PENDING')
+    finally:t.doCleanups()
+  finally:C.tearDownClass()
+ def test_bounded_probe_kills_owned_timeout_group_and_qt_capture_is_selective(self):
+  artifact=self.base/'probe-library.py';builder.build(self.ref,artifact);ns=runpy.run_path(str(artifact),run_name='fixture_library')
+  code='import subprocess,sys,time; subprocess.Popen([sys.executable,"-c","import time; time.sleep(20)"]); time.sleep(20)'
+  result=ns['bounded_probe']([sys.executable,'-c',code],timeout=0.2);self.assertTrue(result['timed_out']);self.assertNotEqual(result['exit'],0)
+  qt=self.home/'.config/qt5ct/qt5ct.conf';qt.parent.mkdir(exist_ok=True,parents=True);qt.write_text('[Appearance]\nstyle=kvantum\nicon_theme=Colorful-Dark\n[FileDialog]\nrecent_files=PRIVATE_HISTORY_SENTINEL\n')
+  prefs=ns['qt_preferences'](self.home);self.assertEqual(prefs['qt5ct/qt5ct.conf']['preferences']['Appearance']['style'],'kvantum');self.assertNotIn('PRIVATE_HISTORY_SENTINEL',json.dumps(prefs))
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -92,7 +92,12 @@ def refresh_native_main(data):
             border['status'] = 'DISABLED_PRESERVED' if disabled.exists() else 'NOT_CONFIGURED'
         else:
             allowed = {digest(base64.b64decode(raw, validate=True)) for raw in metadata['files']['.config/hypr/UserScripts/RainbowBorders.sh']['variants'].values()}
-            if active.is_symlink() or digest(read_bounded_config(active)) not in allowed or not os.access(active, os.X_OK):
+            try:
+                current_verified = not active.is_symlink() and digest(read_bounded_config(active)) in allowed and os.access(active, os.X_OK)
+            except (OSError, ValueError, RuntimeError) as error:
+                current_verified = False
+                border['error'] = str(error)
+            if not current_verified:
                 border['status'] = 'CURRENT_PROVIDER_UNVERIFIED'
             else:
                 border['command'] = bounded_probe(['bash', str(active)])

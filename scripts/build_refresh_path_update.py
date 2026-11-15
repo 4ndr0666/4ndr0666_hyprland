@@ -45,6 +45,7 @@ def build(ref, output):
               'require_prompt_toolkit': False, 'unchanged_status': 'ALREADY_REPAIRED',
               'next_session_command': 'hyprctl reload && hyprctl configerrors',
               'description': 'Repair verified border IPC, finite-effect lifecycle, switcher retirement and guarded rule helper. No daemon or package changes are invoked.',
+              'help_epilog': 'Common commands:\n  python3 update.py                  # repair, reload and collect native evidence\n  python3 update.py --plan           # check only; no activation\n  python3 update.py --rollback FILE  # guarded file recovery; no package or daemon changes',
               'scope': 'Five helper files plus the existing active/disabled border script only; preserve user configuration, enabled state and selected effect mode.'}
     encoded = base64.b64encode(json.dumps({'metadata': metadata, 'config': config}, sort_keys=True, separators=(',', ':')).encode()).decode()
     raw = ('#!/usr/bin/env python3\n' + parent.blob(ref, 'scripts/user_tools_update_runtime.py').decode()
