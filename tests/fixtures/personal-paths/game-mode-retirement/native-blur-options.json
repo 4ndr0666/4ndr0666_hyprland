@@ -1,0 +1,42 @@
+{
+  "archive_sha256": "9157909aa0c8cbf82a76a5a910a673c27598927604b008d05fae423406472fd7",
+  "report_sha256": "cb37cb4ee293cf37a141dd4aece2ade4d4a6c236b538ecdf29714350321ff1a6",
+  "commands": [
+    {
+      "argv": [
+        "hyprctl",
+        "-j",
+        "getoption",
+        "decoration.blur.enabled"
+      ],
+      "timeout_seconds": 15,
+      "exit": 0,
+      "stdout": "{\"option\": \"decoration.blur.enabled\", \"bool\": true, \"set\": true }\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "hyprctl",
+        "-j",
+        "getoption",
+        "decoration.blur.size"
+      ],
+      "timeout_seconds": 15,
+      "exit": 0,
+      "stdout": "{\"option\": \"decoration.blur.size\", \"int\": 5, \"set\": true }\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "hyprctl",
+        "-j",
+        "getoption",
+        "decoration.blur.passes"
+      ],
+      "timeout_seconds": 15,
+      "exit": 0,
+      "stdout": "{\"option\": \"decoration.blur.passes\", \"int\": 2, \"set\": true }\n",
+      "stderr": ""
+    }
+  ]
+}

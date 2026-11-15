@@ -1,6 +1,24 @@
 """Retirement receiving path; native blur diagnostics never execute an action."""
 
 
+def native_blur_options(commands):
+    if len(commands) != 3:
+        raise ValueError('Expected three native blur options')
+    values = [json.loads(c['stdout']) for c in commands]
+    if any(not isinstance(v, dict) or 'error' in v for v in values):
+        raise ValueError('Unexpected native blur option schema')
+    enabled = values[0]
+    if 'bool' in enabled and 'int' not in enabled and type(enabled['bool']) is bool:
+        active = enabled['bool']
+    elif 'bool' not in enabled and type(enabled.get('int')) is int and enabled['int'] in (0, 1):
+        active = bool(enabled['int'])  # Older provider format remains supported.
+    else:
+        raise ValueError('Unexpected native blur enabled type')
+    if any(type(v.get('int')) is not int or v['int'] < 0 or 'bool' in v for v in values[1:]):
+        raise ValueError('Unexpected native blur size/passes type')
+    return {'enabled': active, 'size': values[1]['int'], 'passes': values[2]['int']}
+
+
 def game_retirement_main(data):
     select = lambda config, home: select_personal_config(data['metadata'], config, home, identity, parents)
     if len(sys.argv) > 1:
@@ -30,10 +48,7 @@ def game_retirement_main(data):
                 if not isinstance(observed, list) or not all(isinstance(b, dict) for b in observed):
                     raise ValueError('Unexpected native binds schema')
                 report['matching_bindings'] = [b for b in observed if str(b.get('key', '')).lower() == 'o' or 'ChangeBlur.sh' in str(b.get('arg', '')) or 'GameMode.sh' in str(b.get('arg', ''))]
-                values = [json.loads(c['stdout']) for c in commands[2:]]
-                if any(not isinstance(v, dict) or type(v.get('int')) is not int for v in values):
-                    raise ValueError('Unexpected native blur option schema')
-                report['blur_options'] = dict(zip(['enabled', 'size', 'passes'], [v['int'] for v in values]))
+                report['blur_options'] = native_blur_options(commands[2:])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         report['probe_error'] = str(error); status = 3
     # Probe/schema failure must not discard the independent preservation check.

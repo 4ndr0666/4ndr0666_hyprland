@@ -30,7 +30,8 @@ if a==['configerrors']:print('' if not os.environ.get('CONFIG_ERRORS') else 'exi
 elif a==['-j','binds']:
  print('{}' if os.environ.get('BAD_BINDS') else json.dumps([{'key':'O','modmask':72,'dispatcher':'exec','arg':str(h/'.config/hypr/scripts/ChangeBlur.sh'),'submap':''}]))
 elif a[:2]==['-j','getoption']:
- print(json.dumps({'error':'missing'} if os.environ.get('BAD_OPTION') else {'int':{'enabled':1,'size':5,'passes':2}[a[2].split('.')[-1]]}))
+ key=a[2].split('.')[-1]
+ print(json.dumps({'error':'missing'} if os.environ.get('BAD_OPTION') else {'bool':True} if key=='enabled' and os.environ.get('NATIVE_BOOL') else {'int':{'enabled':1,'size':5,'passes':2}[key]}))
 else:print('FORBIDDEN ACTION',file=sys.stderr);sys.exit(90)
 '''
 
@@ -124,6 +125,29 @@ print('Toggle Game Mode')
             code,out,err=self.invoke(**env); self.assertEqual(code,3,out+err); r,_=self.report(out)
             self.assertIn(r['installation']['status'],['INSTALLED_ACCEPTANCE_PENDING','ALREADY_RETIRED'])
             self.assertTrue(r['profile_data_preserved']); self.assertEqual((self.scripts/'GameMode.sh').read_bytes(),(ROOT/'config/hypr/scripts/GameMode.sh').read_bytes())
+
+    def test_actual_native_boolean_format_through_packaged_entrypoint(self):
+        code,out,err=self.invoke(NATIVE_BOOL='1'); self.assertEqual(code,0,out+err); r,_=self.report(out)
+        self.assertIs(r['blur_options']['enabled'],True); self.assertEqual(r['blur_options']['size'],5)
+        self.assertTrue(r['profile_data_preserved']); self.assertNotIn('probe_error',r)
+
+    def test_exact_saved_native_readings_and_strict_type_boundaries(self):
+        namespace=runpy.run_path(str(self.artifact),run_name='replay_parser_only')
+        parse=namespace['native_blur_options']
+        captured=json.loads((ROOT/'tests/fixtures/personal-paths/game-mode-retirement/native-blur-options.json').read_text())['commands']
+        # The previous implementation demonstrably rejects this unchanged native
+        # JSON because enabled is bool. Do not turn missing int into zero/false.
+        values=[json.loads(c['stdout']) for c in captured]
+        self.assertTrue(any(type(v.get('int')) is not int for v in values))
+        self.assertEqual(parse(captured),{'enabled':True,'size':5,'passes':2})
+        def commands(enabled,size=5,passes=2):
+            return [{'stdout':json.dumps(v)} for v in [enabled,{'int':size},{'int':passes}]]
+        self.assertIs(parse(commands({'bool':False}))['enabled'],False)
+        self.assertIs(parse(commands({'int':0}))['enabled'],False)
+        self.assertIs(parse(commands({'int':1}))['enabled'],True)
+        for args in [({'bool':1},),({'int':True},),({'int':2},),({'bool':True,'int':1},),({'error':'bad','bool':True},),({'bool':True},True),({'bool':True},5,'2'),({'bool':True},-1),({'bool':True},5,-1)]:
+            with self.assertRaises(ValueError):parse(commands(*args))
+        with self.assertRaises(ValueError):parse([])
 
 
 if __name__ == '__main__':unittest.main(verbosity=2)
