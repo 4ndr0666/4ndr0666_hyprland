@@ -216,7 +216,10 @@ if [ -n "$yad_output" ]; then
 		"4ndr0pac")
 			kitty -e "$HOME/.local/bin/4ndr0pac" &
 			;;
-		"Play With MPV" | "MPV Network Profile")
+		"Play With MPV")
+			"$HOME/.config/hypr/scripts/PlayWithMPV.sh" &
+			;;
+		"MPV Network Profile")
 			kitty -e mpv --player-operation-mode=pseudo-gui &
 			;;
 		"Vidcut")

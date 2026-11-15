@@ -15,7 +15,9 @@ accent="$(grep -E '^\s*selected-normal-background:' "$RASI_COLORS" | cut -d':' -
 
 ## Theme Elements
 prompt='Screenshot'
-mesg="Directory :: $(xdg-user-dir PICTURES 2>/dev/null || printf '%s' "$HOME/Pictures")/Screenshots"
+pictures="$(xdg-user-dir PICTURES 2>/dev/null || true)"
+pictures="${pictures:-$HOME/Pictures}"
+mesg="Directory :: $pictures/Screenshots"
 
 ## Options
 layout=$(grep 'USE_ICON' "$RASI_THEME" | cut -d'=' -f2)
@@ -51,30 +53,50 @@ run_rofi() {
 
 ## Screenshot Geometry & File
 time=$(date +%Y-%m-%d-%H-%M-%S)
-dir="$(xdg-user-dir PICTURES 2>/dev/null || printf '%s' "$HOME/Pictures")/Screenshots"
+dir="$pictures/Screenshots"
 geometry=""
 if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     geometry="$(hyprctl monitors -j 2>/dev/null | jq -r '.[0] | select(.width != null and .height != null) | "\(.width)x\(.height)"' 2>/dev/null || true)"
 fi
 file="Screenshot_${time}${geometry:+_${geometry}}.png"
 
-## Directory Check
-if [[ ! -d "$dir" ]]; then
-    mkdir -p "$dir"
-fi
-
 ## Notify and View
 iDIR="${XDG_CONFIG_HOME:-$HOME/.config}/swaync/icons"
+notify_shot() {
+    command -v notify-send >/dev/null 2>&1 || return 0
+    notify-send -h string:x-canonical-private-synchronous:sys-notify-shot -u low -i "$iDIR/picture.png" "$1"
+}
 
-notify_view() {
-	notify_cmd_shot="notify-send -h string:x-canonical-private-synchronous:sys-notify-shot -u low -i ${iDIR}/picture.png"
-	${notify_cmd_shot} 'Copied to clipboard.'
-	viewnior "${dir}/$file"
-	if [[ -e "$dir/$file" ]]; then
-		${notify_cmd_shot} 'Screenshot Saved.'
-	else
-		${notify_cmd_shot} 'Screenshot Deleted.'
-	fi
+# Publish a complete capture without overwriting an existing screenshot.  Cancel
+# and capture failures never touch the clipboard or announce a successful shot.
+capture() {
+    local temporary destination clipboard_ok=0
+    mkdir -p -- "$dir" || return 1
+    temporary=$(mktemp "$dir/.screenshot.XXXXXX") || return 1
+    if ! grim "$@" "$temporary" || [[ ! -s "$temporary" ]]; then
+        rm -f -- "$temporary"
+        notify_shot 'Screenshot failed.'
+        return 1
+    fi
+    destination="$dir/$file"
+    if ! ln -- "$temporary" "$destination"; then
+        destination="${temporary}.png"
+        ln -- "$temporary" "$destination" || { rm -f -- "$temporary"; return 1; }
+    fi
+    rm -f -- "$temporary"
+    if wl-copy < "$destination"; then
+        clipboard_ok=1
+        notify_shot 'Copied to clipboard.'
+    else
+        notify_shot "Screenshot saved; clipboard copy failed: $destination"
+    fi
+    if command -v viewnior >/dev/null 2>&1; then viewnior "$destination"; fi
+    if [[ -e "$destination" ]]; then
+        notify_shot 'Screenshot Saved.'
+    else
+        notify_shot 'Screenshot Deleted.'
+    fi
+    ((clipboard_ok))
 }
 
 # countdown
@@ -86,33 +108,27 @@ countdown () {
 }
 
 # take shots
-shotnow () {
-	cd "${dir}" && sleep 0.5 && grim - | tee "$file" | wl-copy
-	notify_view
-}
-
-shot5 () {
-	countdown '5'
-	sleep 1 && cd "${dir}" && grim - | tee "$file" | wl-copy
-	notify_view
-}
-
-shot10 () {
-	countdown '10'
-	sleep 1 && cd "${dir}" && grim - | tee "$file" | wl-copy
-	notify_view
-}
+shotnow () { sleep 0.5; capture; }
+shot5 () { countdown 5; sleep 1; capture; }
+shot10 () { countdown 10; sleep 1; capture; }
 
 shotwin () {
-	w_pos=$(hyprctl activewindow | grep 'at:' | cut -d':' -f2 | tr -d ' ' | tail -n1)
-	w_size=$(hyprctl activewindow | grep 'size:' | cut -d':' -f2 | tr -d ' ' | tail -n1 | sed s/,/x/g)
-	cd "${dir}" && sleep 0.3 && grim -g "$w_pos $w_size" - | tee "$file" | wl-copy
-	notify_view
+    local window geometry
+    window=$(hyprctl activewindow) || return 1
+    w_pos=$(printf '%s\n' "$window" | awk '/^[[:space:]]*at:/{gsub(/ /,"",$2);print $2;exit}')
+    w_size=$(printf '%s\n' "$window" | awk '/^[[:space:]]*size:/{gsub(/,/,"x",$2);print $2;exit}')
+    geometry="$w_pos $w_size"
+    [[ "$geometry" =~ ^-?[0-9]+,-?[0-9]+\ [1-9][0-9]*x[1-9][0-9]*$ ]] || { notify_shot 'No captureable active window.'; return 1; }
+    sleep 0.3
+    capture -g "$geometry"
 }
 
 shotarea () {
-	cd "${dir}" && grim -g "$(slurp -b "${background:1}CC" -c "${accent:1}ff" -s "${accent:1}0D" -w 2 && sleep 0.3)" - | tee "$file" | wl-copy
-	notify_view
+    local area
+    area=$(slurp -b "${background:1}CC" -c "${accent:1}ff" -s "${accent:1}0D" -w 2) || return 0
+    [[ -n "$area" ]] || return 0
+    sleep 0.3
+    capture -g "$area"
 }
 
 ## Execute Command
@@ -131,7 +147,7 @@ run_cmd() {
 }
 
 ## Actions
-chosen="$(run_rofi)"
+chosen="$(run_rofi)" || exit 0
 case ${chosen} in
     "$option_1")
 		run_cmd --opt1

@@ -1,0 +1,17 @@
+{
+  "archive": "112dc2a1add9c0295699dda3cf1d8b86858feefa47e72c7c249bb4a6c92c9933",
+  "files": {
+    "scripts/KeyBinds.sh": "16530432fb62472e613cbccce8acb46fe238a72c212e7c0f551269bbbf3db754",
+    "scripts/keybinds_parser.py": "86903c81946860f324393e5877dbaa3a17d4a9cf79390d710cf2d9162c01f760",
+    "scripts/4ndr0666_Quick_Settings.sh": "4ad1fe8994598697bf5fa38099859e01b441437c211d49eef4cc2eb1e845bce2",
+    "UserScripts/RofiScreenshot.sh": "7720f3cfab21287975b51187656bff825115f13808518a790603af6c10621ccb",
+    "UserConfigs/UserKeybinds.lua": "d0dd5fbf6d7fceab5d3749c1ecc13cde1a741e644eb42f5c3caad1d3888debe0",
+    "UserScripts/KeyHints.sh": "43ab82cb3f7718dda221d5c61302c57e2fea4e7bb23de3c03f19e9b8600d0100"
+  },
+  "keybind_parser": "Exact native SHA matched literal Git version, not freshly captured text.",
+  "preferences": [
+    "Manual locking",
+    "Retire dark/light switching",
+    "Restore AUR play-with-mpv-git browser bridge; keep MPV and media picker bindings separate."
+  ]
+}

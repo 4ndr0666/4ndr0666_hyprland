@@ -122,7 +122,9 @@ EOF
 }
 
 main() {
-    choice=$(menu | rofi -i -dmenu -config $rofi_theme -mesg "$msg")
+    local choice file=""
+    choice=$(menu | rofi -i -dmenu -config "$rofi_theme" -mesg "$msg") || return 0
+    [[ -n "$choice" ]] || return 0
     
     case "$choice" in
     	"Edit User Defaults") file="$UserConfigs/01-UserDefaults.lua" ;;
@@ -139,8 +141,8 @@ main() {
         "Edit System Default Startup Apps") file="$configs/Startup_Apps.lua" ;;
         "Edit System Default Window Rules") file="$configs/WindowRules.lua" ;;
         "Edit System Default Settings") file="$configs/SystemSettings.lua" ;;
-        "Set SDDM Wallpaper") $scriptsDir/sddm_wallpaper.sh --normal ;;
-        "Choose Kitty Terminal Theme") $scriptsDir/Kitty_themes.sh ;;
+        "Set SDDM Wallpaper") "$scriptsDir/sddm_wallpaper.sh" --normal; return $? ;;
+        "Choose Kitty Terminal Theme") "$scriptsDir/Kitty_themes.sh"; return $? ;;
         "Configure Monitors (nwg-displays)") 
             if ! command -v nwg-displays &>/dev/null; then
                 notify-send -i "$iDIR/error.png" "E-R-R-O-R" "Install nwg-displays first"
@@ -171,17 +173,21 @@ main() {
                 exit 1
             fi
             qt5ct ;;
-        "Choose Hyprland Animations") $scriptsDir/Animations.sh ;;
-        "Choose Monitor Profiles") $scriptsDir/MonitorProfiles.sh ;;
-        "Choose Rofi Themes") $scriptsDir/RofiThemeSelector.sh ;;
-        "Search for Keybinds") $scriptsDir/KeyBinds.sh ;;
-        "Toggle Game Mode") $scriptsDir/GameMode.sh ;;
+        "Choose Hyprland Animations") "$scriptsDir/Animations.sh"; return $? ;;
+        "Choose Monitor Profiles") "$scriptsDir/MonitorProfiles.sh"; return $? ;;
+        "Choose Rofi Themes") "$scriptsDir/RofiThemeSelector.sh"; return $? ;;
+        "Search for Keybinds") "$scriptsDir/KeyBinds.sh"; return $? ;;
+        "Toggle Game Mode") "$scriptsDir/GameMode.sh"; return $? ;;
         "Rainbow Borders Mode") rainbow_borders_menu || return $? ;;
         *) return ;;
     esac
 
     if [ -n "$file" ]; then
-        $term -e $edit "$file"
+        local -a terminal_command editor_command
+        if command -v "$term" >/dev/null 2>&1; then terminal_command=("$term"); else read -r -a terminal_command <<< "$term"; fi
+        if command -v "$edit" >/dev/null 2>&1; then editor_command=("$edit"); else read -r -a editor_command <<< "$edit"; fi
+        [[ -f "$file" ]] || { show_info "Configuration file not found: $file"; return 1; }
+        "${terminal_command[@]}" -e "${editor_command[@]}" "$file"
     fi
 }
 

@@ -23,7 +23,7 @@ hl.bind(mainMod .. " + F3", hl.dsp.exec_cmd(term .. " -e micro"), { description 
 hl.bind(mainMod .. " + SHIFT + F3", hl.dsp.exec_cmd(term .. " -e nvim"), { description = "Neovim" })
 
 -- F5
-hl.bind(mainMod .. " + F5", hl.dsp.exec_cmd("python3 /usr/local/bin/play-with-mpv.py"), { description = "Play-with-mpv" })
+hl.bind(mainMod .. " + F5", hl.dsp.exec_cmd("bash -c 'exec \"$HOME/.config/hypr/scripts/PlayWithMPV.sh\"'"), { description = "Play-with-mpv" })
 
 -- F6
 hl.bind(mainMod .. " + F6", hl.dsp.exec_cmd("/sbin/vidcut"), { description = "Vidcut" })
