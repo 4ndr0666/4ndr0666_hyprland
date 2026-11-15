@@ -15,6 +15,8 @@ def metadata(ref):
     data=parent.metadata(ref);files={}
     for name in ['Volume.sh','Sounds.sh']:
         before=parent.blob(ref,'tests/fixtures/personal-paths/volume-sounds-desktop/scripts/'+name)
+        if before!=parent.blob(BASE,'config/hypr/scripts/'+name):
+            raise ValueError('Literal native fixture differs from its reviewed baseline: '+name)
         after=parent.blob(ref,'config/hypr/scripts/'+name)
         files['.config/hypr/scripts/'+name]={'optional':False,'variants':{parent.sha(before):base64.b64encode(after).decode(),parent.sha(after):base64.b64encode(after).decode()}}
     data.update(files=files,hosts=['theworkpc']);return data

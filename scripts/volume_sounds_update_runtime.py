@@ -76,6 +76,12 @@ def volume_sounds_main(data):
     state=home/'.local/state/gup-r7';parents(home,state);state.mkdir(parents=True,exist_ok=True)
     out=Path(tempfile.mkdtemp(prefix='volume-sounds-review-',dir=state))
     if report['installation'].get('transaction'):report['file_journal']=json.loads((Path(report['installation']['transaction'])/'journal.json').read_text())
+    if len(report.get('installed_helpers',{}))==len(data['metadata']['files']):
+        expected_before=dict(report['installed_helpers'])
+        for row in report.get('file_journal',{}).get('rows',[]):
+            expected_before[str(Path(row['path']).relative_to(home))]=row['before']
+        report['helper_capture_consistent']=originals==expected_before
+        if not report['helper_capture_consistent']:status=3
     blobs['report.json']=(json.dumps(report,indent=2)+'\n').encode()
     blobs['SHA256SUMS']=''.join(digest(raw)+'  '+name+'\n' for name,raw in blobs.items()).encode()
     archive=out/(out.name+'.tar.gz')

@@ -61,7 +61,7 @@ class Receiving(unittest.TestCase):
         code,out,err=self.invoke();self.assertEqual(code,0,out+err);r,_,blobs=self.report(out);after=self.inventory()
         self.assertEqual({k for k in set(after)|set(self.before) if after.get(k)!=self.before.get(k)},{'scripts/Volume.sh','scripts/Sounds.sh'})
         for name in ['Volume.sh','Sounds.sh']:self.assertEqual(blobs['helper-before/'+name],self.before['scripts/'+name][0])
-        self.assertEqual(len(r['file_journal']['rows']),2);self.assertTrue(r['profile_data_preserved']);self.assertTrue(r['mutating_dependencies_present']);self.assertTrue(r['sound_player_present'])
+        self.assertEqual(len(r['file_journal']['rows']),2);self.assertTrue(r['helper_capture_consistent']);self.assertTrue(r['profile_data_preserved']);self.assertTrue(r['mutating_dependencies_present']);self.assertTrue(r['sound_player_present'])
         self.assertEqual(r['observations']['speaker']['command']['stdout'],'50 %\n');self.assertEqual(r['observations']['volume_feedback_file']['status'],'RESOLVED')
         calls=fixtures.Audio.calls(self);self.assertTrue(calls)
         self.assertFalse(any(c[0]=='pamixer' and any(v in c for v in ['-i','-d','-m','-u']) or c[0] in ['notify-send','pw-play','paplay','aplay'] for c in calls))
