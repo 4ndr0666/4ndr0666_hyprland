@@ -58,6 +58,7 @@ TESTS=(
   tests/unit/test-media-backlight.sh
   tests/unit/test-volume-sounds.sh
   tests/unit/test-keyboard-path-inventory.sh
+  tests/unit/test-keyboard-global-update.sh
   tests/unit/test-darklight-retirement.sh
   tests/unit/test-lf-hint-alignment.sh
   tests/unit/test-user-tool-launchers.sh
