@@ -91,9 +91,11 @@ def metadata(ref):
     current=blob(ref,FIX+'current-desktop/'+name)
     add(name,[(before,before.replace(duplicate,b'')),(current,current_startup(current)),(blob(BASE,'config/hypr/'+name),blob(ref,'config/hypr/'+name))])
     files['.config/hypr/'+name]['defer_unreviewed']=True
-    name='UserScripts/gtkthemes';before=blob(ref,FIX+name);after=before.replace(b"CURSOR='Bibata-Modern_Ice'",b"CURSOR='Bibata-Modern-Ice'")
-    if before==after:raise ValueError('personal cursor variant no longer matches')
-    add(name,[(before,after),(blob(BASE,'config/hypr/'+name),blob(ref,'config/hypr/'+name))],optional=True)
+    name='UserScripts/gtkthemes';before=blob(ref,FIX+name);after=blob(ref,'config/hypr/'+name)
+    if b"CURSOR='Bibata-Modern_Ice'" not in before:raise ValueError('personal cursor variant no longer matches')
+    # All known inputs converge on the maintained helper. Its older corrected
+    # cursor hash is also the BASE input and must not map to two payloads.
+    add(name,[(before,after),(blob(BASE,'config/hypr/'+name),after)],optional=True)
     for name,transform in [('UserConfigs/UserKeybinds.lua',current_user_bindings),('UserScripts/KeyHints.sh',current_personal_hints),('scripts/KeyHints.sh',current_system_hints)]:
         before=blob(ref,FIX+'current-desktop/'+name)
         add(name,[(before,transform(before)),(blob(BASE,'config/hypr/'+name),blob(ref,'config/hypr/'+name))],optional=True)
