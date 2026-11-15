@@ -137,6 +137,12 @@ class Audio(unittest.TestCase):
             self.assertEqual(self.get_state('speaker')['level'],55);self.assertEqual(len(self.setters()),1)
         self.clear_calls();p=self.invoke('Volume.sh','--inc',NOTIFY_FAIL='1');self.assertEqual(p.returncode,0,p.stderr);self.assertTrue(any(a[0]=='pw-play' for a in self.calls()))
 
+    def test_symlink_launcher_keeps_canonical_sound_feedback(self):
+        directory=self.home/'.local/bin';directory.mkdir(parents=True);link=directory/'volume';link.symlink_to(self.scripts/'Volume.sh')
+        p=subprocess.run(['bash',str(link),'--inc'],env=self.env,cwd=self.home,capture_output=True,text=True,timeout=10)
+        self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.get_state('speaker')['level'],55)
+        self.assertTrue(any(a[0]=='pw-play' for a in self.calls()))
+
     def test_busy_lock_and_linked_lock_refuse_before_audio_action(self):
         d=self.runtime/'hypr-volume';d.mkdir(mode=0o700);lock=d/'control.lock';lock.touch(mode=0o600)
         with lock.open() as held:
@@ -164,6 +170,20 @@ class Audio(unittest.TestCase):
         p=self.invoke('Sounds.sh','--screenshot',FAIL_PLAYERS='pw-play');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual([a[0] for a in self.calls()],['pw-play','paplay']);self.clear_calls()
         self.configure('muteScreenshots=false','muteScreenshots=true');self.assertEqual(self.invoke('Sounds.sh','--error').returncode,0);self.assertEqual(self.calls(),[])
         self.configure('mute=false','mute=true');self.assertEqual(self.invoke('Sounds.sh','--screenshot').returncode,0);self.assertEqual(self.calls(),[])
+
+    def test_user_theme_inheritance_precedes_system_copy_and_default_fallback_survives(self):
+        # Redirect only the system filesystem root in this fixture; the lookup
+        # algorithm and executable entrypoint remain the real shipped code.
+        self.configure('if [[ -d /run/current-system/sw/share/sounds ]]; then systemDIR=/run/current-system/sw/share/sounds; else systemDIR=/usr/share/sounds; fi','systemDIR="$HOME/test-system-sounds"')
+        self.configure('theme="freedesktop"','theme="Priority theme"')
+        user=self.home/'.local/share/sounds';system=self.home/'test-system-sounds'
+        (user/'Priority theme').mkdir();(user/'Priority theme/index.theme').write_text('[Sound Theme]\nInherits=Parent\n')
+        parent=user/'Parent/stereo/audio-volume-change.oga';parent.parent.mkdir(parents=True);parent.touch()
+        shadow=system/'Priority theme/stereo/audio-volume-change.oga';shadow.parent.mkdir(parents=True);shadow.touch()
+        p=self.invoke('Sounds.sh','--resolve','--volume');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(Path(p.stdout.strip()),parent)
+        self.configure('theme="Priority theme"','theme="Missing theme"');self.sound.unlink()
+        fallback=system/'freedesktop/stereo/audio-volume-change.oga';fallback.parent.mkdir(parents=True);fallback.touch()
+        p=self.invoke('Sounds.sh','--resolve','--volume');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(Path(p.stdout.strip()),fallback)
 
     def test_missing_assets_search_failure_and_no_players_are_honest(self):
         for env in [{'FIND_EMPTY':'1'},{'FIND_FAIL':'1'},{'FAIL_PLAYERS':'pw-play,paplay,aplay'}]:

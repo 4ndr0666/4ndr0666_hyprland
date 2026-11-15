@@ -81,8 +81,11 @@ finish_change() {
             -h boolean:SWAYNC_BYPASS_DND:true -u low -i "$icon" -- "$title" "$message" || printf '%s\n' 'Volume changed; notification unavailable.' >&2
     fi
     if [[ $feedback == true && $label == Volume && $muted == false && $level != 0 ]]; then
-        if [[ -f "$script_dir/Sounds.sh" && -x "$script_dir/Sounds.sh" ]]; then
-            timeout 20 "$script_dir/Sounds.sh" --volume || printf '%s\n' 'Volume changed; optional feedback sound unavailable.' >&2
+        local sound_helper="$script_dir/Sounds.sh"
+        # Retain the old canonical helper path for a standalone/symlink launcher.
+        [[ -f $sound_helper ]] || sound_helper="$HOME/.config/hypr/scripts/Sounds.sh"
+        if [[ -f $sound_helper && -x $sound_helper ]]; then
+            timeout 20 "$sound_helper" --volume || printf '%s\n' 'Volume changed; optional feedback sound unavailable.' >&2
         else printf '%s\n' 'Volume changed; optional sound helper unavailable.' >&2; fi
     fi
 }

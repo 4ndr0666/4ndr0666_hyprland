@@ -35,7 +35,12 @@ while ((${#queue[@]})); do
     visited+=("$current"); checked=$((checked+1))
     ((checked<=32)) || { printf '%s\n' 'Sound theme inheritance exceeds 32 themes.' >&2; exit 1; }
     inheritance=''; inherited_found=false
-    for directory in "$userDIR/$current" "$systemDIR/$current"; do
+    # A user theme's inheritance must precede a system copy of that theme.
+    # Preserve the original user-over-system selection for each named theme.
+    directories=()
+    if [[ -d "$userDIR/$current" ]]; then directories=("$userDIR/$current")
+    elif [[ -d "$systemDIR/$current" ]]; then directories=("$systemDIR/$current"); fi
+    for directory in "${directories[@]}"; do
         [[ -d $directory ]] || continue
         if [[ -d $directory/stereo ]]; then
             sound_file=$(timeout 5 find -L "$directory/stereo" -name "$soundoption" -type f -print -quit) || { printf '%s\n' 'Sound lookup failed or timed out.' >&2; exit 1; }
@@ -56,6 +61,9 @@ while ((${#queue[@]})); do
     done
     queue=("${parents[@]}" "${queue[@]}")
 done
+if [[ ! -f $sound_file && -d "$systemDIR/freedesktop/stereo" ]]; then
+    sound_file=$(timeout 5 find -L "$systemDIR/freedesktop/stereo" -name "$soundoption" -type f -print -quit) || { printf '%s\n' 'Default sound lookup failed or timed out.' >&2; exit 1; }
+fi
 [[ -f $sound_file ]] || { printf '%s\n' 'Sound file not found in the selected/inherited/default themes.' >&2; exit 1; }
 if [[ $resolve == true ]]; then printf '%s\n' "$sound_file"; exit 0; fi
 for player in pw-play paplay aplay; do
