@@ -248,6 +248,37 @@ else:sys.exit(2)
         self.assertEqual(self.inventory(), self.before)
         self.assertFalse((self.root / 'calls').exists())
 
+    def test_outer_lock_and_unreviewed_config_root_stop_before_effects(self):
+        import fcntl
+        state = self.home / '.local/state/gup-r7/appearance'
+        state.mkdir(parents=True)
+        with (state / 'lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, out, err = self.invoke()
+        self.assertEqual(code, 1)
+        self.assertIn('owns the lock', err)
+        self.env['XDG_CONFIG_HOME'] = str(self.home / 'other-config')
+        self.assertEqual(self.invoke()[0], 1)
+        self.assertEqual(self.inventory(), self.before)
+        self.assertFalse((self.root / 'calls').exists())
+
+    def test_existing_custom_svg_is_preserved_and_helper_executes_verified_copy(self):
+        path = self.home / '.config/Kvantum/Colorful-Dark-Kvantum#/Colorful-Dark-Kvantum#.svg'
+        path.write_text('<svg><!-- personal resource --></svg>')
+        original = self.g['apply_gtk']
+        def checked(helper, journal):
+            self.assertNotEqual(helper, self.home / '.config/hypr/UserScripts/gtkthemes')
+            self.assertEqual(helper.read_bytes(), (self.home / '.config/hypr/UserScripts/gtkthemes').read_bytes())
+            return original(helper, journal)
+        with mock.patch.dict(self.g, {'apply_gtk': checked}):
+            code, out, err = self.invoke()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(path.read_text(), '<svg><!-- personal resource --></svg>')
+        report = self.report(out)
+        self.assertIn('installed_helper_sha256', report['gtk'])
+        self.assertEqual(len(report['gtk_runtime_probes']), 2)
+        self.assertIn('gtk_ini', report['other_appearance_providers'])
+
     def test_actual_lua_startup_resolves_local_quoted_helper_and_keeps_apps(self):
         self.assertEqual(self.invoke('--plan')[0], 0)
         raw = builder.startup((ROOT / 'tests/fixtures/personal-paths/appearance-desktop/configs/Startup_Apps.lua').read_bytes()).decode()

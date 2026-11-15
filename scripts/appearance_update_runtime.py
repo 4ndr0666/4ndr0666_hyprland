@@ -275,6 +275,69 @@ def qt_runtime_probes(data, home, out):
     return rows
 
 
+def gtk_runtime_probes():
+    # Connect to the existing display to read actual Gtk.Settings. Create no
+    # windows, run no event loop, install no introspection/Python packages.
+    rows = []
+    for version in (3, 4):
+        source = """import gi,json
+import sys
+gi.require_version('Gtk', sys.argv[1] + '.0')
+from gi.repository import Gtk
+version = int(sys.argv[1])
+result = Gtk.init_check([]) if version == 3 else Gtk.init_check()
+ready = result[0] if isinstance(result,tuple) else result
+if not ready: raise RuntimeError('GTK cannot connect to the calling graphical session')
+settings = Gtk.Settings.get_default()
+if settings is None: raise RuntimeError('No default Gtk.Settings')
+values = {}
+for key in ['gtk-theme-name','gtk-icon-theme-name','gtk-font-name','gtk-cursor-theme-name','gtk-cursor-theme-size','gtk-application-prefer-dark-theme']:
+    try: values[key] = settings.get_property(key)
+    except (TypeError,AttributeError) as error: values[key] = {'unsupported': str(error)}
+print(json.dumps({'generation': version, 'values': values}))
+"""
+        row = bounded_probe([sys.executable, '-c', source, str(version)])
+        row['generation'] = version
+        row['status'] = 'PROVIDER_OR_SESSION_UNAVAILABLE'
+        if row.get('exit') == 0 and not row.get('timed_out'):
+            try:
+                actual = json.loads(row['stdout'])
+                row['observed'] = actual
+                keys = {'gtk-theme-name': 'gtk-theme', 'gtk-icon-theme-name': 'icon-theme',
+                        'gtk-font-name': 'font-name', 'gtk-cursor-theme-name': 'cursor-theme'}
+                row['status'] = 'SETTINGS_VERIFIED_VISUAL_PENDING' if all(actual['values'].get(k) == GTK_VALUES[v] for k, v in keys.items()) else 'ACTIVE_SETTINGS_MISMATCH'
+            except (ValueError, KeyError, TypeError) as error:
+                row.update(status='INVALID_PROBE_RESULT', error=str(error))
+        rows.append(row)
+    return rows
+
+
+def other_appearance_providers(home):
+    # Presence is useful diagnosis, never a substitute for loading the plugin.
+    roots = [Path('/usr/lib/qt/plugins'), Path('/usr/lib/qt6/plugins'),
+             Path('/usr/lib/x86_64-linux-gnu/qt5/plugins'), Path('/usr/lib/x86_64-linux-gnu/qt6/plugins')]
+    result = {'plugin_files': [], 'gtk_ini': {}, 'limits': 'Read-only selected providers; GTK/libadwaita application rendering remains visual acceptance.'}
+    for root in roots:
+        for name in ['styles/libkvantum.so', 'platformthemes/libqt5ct.so', 'platformthemes/libqt6ct.so']:
+            path = root / name
+            if path.is_file():
+                result['plugin_files'].append({'path': str(path), 'bytes': path.stat().st_size})
+    if shutil.which('pacman'):
+        result['packages'] = bounded_probe(['pacman', '-Q', 'kvantum', 'kvantum-qt5', 'qt5ct', 'qt6ct', 'noto-fonts'])
+    for generation in (3, 4):
+        path = home / f'.config/gtk-{generation}.0/settings.ini'
+        row = {'path': str(path)}
+        try:
+            raw = read_bounded_config(path)
+            parser = ini_preferences(raw.decode())
+            keys = ['gtk-theme-name', 'gtk-icon-theme-name', 'gtk-font-name', 'gtk-cursor-theme-name', 'gtk-cursor-theme-size', 'gtk-application-prefer-dark-theme']
+            row.update(sha256=digest(raw), settings={key: parser.get('Settings', key) for key in keys if parser.has_option('Settings', key)})
+        except (OSError, ValueError, UnicodeError, configparser.Error) as error:
+            row['unavailable'] = str(error)
+        result['gtk_ini'][str(generation)] = row
+    return result
+
+
 def appearance_bundle(out, report):
     save(out / 'report.json', report)
     names = ['report.json', 'assets.json', 'gtk.json', 'qt_probe.cpp', 'qt5.png', 'qt6.png']
@@ -340,17 +403,28 @@ def appearance_main(data):
                     expected = {digest(base64.b64decode(raw, validate=True)) for raw in data['metadata']['files']['.config/hypr/UserScripts/gtkthemes']['variants'].values()}
                     if helper.is_symlink() or digest(read_bounded_config(helper)) not in expected:
                         raise ValueError('GTK helper changed after publication; not invoked')
-                    report['gtk'] = apply_gtk(helper, out / 'gtk.json')
+                    # Run a private copy of the verified bytes so an external
+                    # edit to the installed path cannot substitute executable code.
+                    verified_helper = out / 'verified-gtkthemes'
+                    helper_bytes = read_bounded_config(helper)
+                    if digest(helper_bytes) not in expected:
+                        raise ValueError('GTK helper changed during capture; not invoked')
+                    verified_helper.write_bytes(helper_bytes)
+                    verified_helper.chmod(0o600)
+                    report['gtk'] = apply_gtk(verified_helper, out / 'gtk.json')
+                    report['gtk']['installed_helper_sha256'] = digest(helper_bytes)
                     if report['gtk']['phase'] != 'APPLIED':
                         status = 3
                     report['session_commands'] = [bounded_probe(argv) for argv in [['hyprctl', 'reload'], ['hyprctl', 'configerrors'], ['hyprctl', 'version']]]
                     report['qt_preferences'] = qt_preferences(home)
+                    report['gtk_runtime_probes'] = gtk_runtime_probes()
+                    report['other_appearance_providers'] = other_appearance_providers(home)
                     report['font_match'] = bounded_probe(['fc-match', '-f', '%{family}\n', 'Noto Sans'])
                     report['qt_probes'] = qt_runtime_probes(data['metadata'], home, out)
                     report['providers'] = theme_providers(home)
                     report['calling_terminal_environment'] = {key: os.environ[key] for key in ['QT_QPA_PLATFORMTHEME', 'QT_STYLE_OVERRIDE', 'XDG_CONFIG_HOME', 'HYPRCURSOR_THEME', 'XCURSOR_THEME'] if key in os.environ}
                     clean = all(row.get('exit') == 0 and not row.get('timed_out') for row in report['session_commands'][:2]) and not report['session_commands'][1].get('stdout', '').strip()
-                    report['runtime_status'] = 'OFFSCREEN_VERIFIED_VISUAL_PENDING' if clean and status == 0 and all(row['status'] == 'OFFSCREEN_VERIFIED_VISUAL_PENDING' for row in report['qt_probes']) and all(report['providers'].values()) else 'NATIVE_ACCEPTANCE_INCOMPLETE'
+                    report['runtime_status'] = 'OFFSCREEN_VERIFIED_VISUAL_PENDING' if clean and status == 0 and all(row['status'] == 'OFFSCREEN_VERIFIED_VISUAL_PENDING' for row in report['qt_probes']) and all(report['providers'].values()) and all(row['status'] == 'SETTINGS_VERIFIED_VISUAL_PENDING' for row in report['gtk_runtime_probes']) else 'NATIVE_ACCEPTANCE_INCOMPLETE'
                     if not clean:
                         status = 3
                     restore_command = shlex.join([sys.executable, str(Path(__file__).resolve()), '--restore-gtk', str(out / 'gtk.json')])
