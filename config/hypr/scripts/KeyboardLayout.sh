@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 USAGE = 'Usage: KeyboardLayout.sh {status|switch}\n  status  Show the main keyboard layout.\n  switch  Select its next layout on keyboards that provide the same layout/variant.'
-IGNORE = ('--(avrcp)', 'Bluetooth Speaker', 'Other Device\n  Name')
+IGNORE = ('--(avrcp)', 'Bluetooth Speaker', 'Other Device\n  Name', 'Other Device \n  Name')
 
 
 def query(argv):

@@ -59,7 +59,7 @@ class KeyboardGlobal(unittest.TestCase):
         self.put([keyboard(),keyboard("user's café keyboard",'de,us',',',1,False),keyboard('power','us','',main=False)])
         p=self.call('switch');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.switches(),[['switchxkblayout','main','1'],['switchxkblayout',"user's café keyboard",'0']]);self.assertIn('Skipping',p.stdout);self.assertIn('APPLIED',p.stdout)
     def test_ignored_device_is_not_parsed_or_switched_and_variant_identity_matters(self):
-        self.put([keyboard('main','us,us',',dvorak'),dict(name='Bluetooth Speaker',layout=None),keyboard('other','us,us','dvorak,',1,False)])
+        self.put([keyboard('main','us,us',',dvorak'),dict(name='Bluetooth Speaker',layout=None),dict(name='Other Device\n  Name',layout=None),dict(name='Other Device \n  Name',layout=None),keyboard('other','us,us','dvorak,',1,False)])
         p=self.call('switch');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.switches(),[['switchxkblayout','main','1'],['switchxkblayout','other','0']])
     def test_exit_zero_error_reply_is_failure_no_success_or_later_mutations(self):
         self.put([keyboard(),keyboard('other',main=False)])
