@@ -5,7 +5,7 @@ set -Eeuo pipefail
 
 case "${1-}" in
     -h|--help)
-        printf '%s\n' 'Usage: LockScreen.sh' 'Request the current session lock, then refresh weather within a deadline.' 'A successful request does not prove the display is locked; hypridle/hyprlock must be running.'
+        printf '%s\n' 'Usage: LockScreen.sh' 'Request the current session lock, then refresh weather within a deadline.' 'A successful request does not prove the display is locked; hypridle must handle it and launch hyprlock.'
         exit 0 ;;
     '') ;;
     *) printf '%s\n' 'Usage: LockScreen.sh' >&2; exit 2 ;;
