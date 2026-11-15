@@ -1,0 +1,8 @@
+{
+  "source": "Exact desktop capture verified against prior capture-manifest.json",
+  "files": {
+    "scripts/MediaCtrl.sh": "a8f6f85a2880c411a3948d711f1cd254bc4c234363f81ec5ac3382d4454631f1",
+    "scripts/Brightness.sh": "518a7b2e7409d5953f8bec70c49d09dd83fc2fb40b66e6f947ba50aa32caab99",
+    "scripts/BrightnessKbd.sh": "0920b9aa793587c843fea243c4d8a113b8754d999e0a2d3a7ac8e6820e17ae32"
+  }
+}
