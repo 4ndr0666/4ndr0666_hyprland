@@ -11,6 +11,9 @@ THEME_URL = 'https://codeload.github.com/L4ki/Colorful-Plasma-Themes/tar.gz/' + 
 def appearance_config(data, config, home):
     # The literal source repairs are selected first. Unknown personal edits stop
     # the entire file phase, not just the offending row.
+    config_home = Path(os.environ.get('XDG_CONFIG_HOME', str(home / '.config')))
+    if config_home != home / '.config':
+        raise ValueError('Unreviewed XDG_CONFIG_HOME; preserved before activation')
     selected = select_personal_config(data, config, home, identity, parents)
     if selected.get('deferred_repairs'):
         raise ValueError('Appearance startup owner is unreviewed; preserved for review')
@@ -86,8 +89,11 @@ def ensure_theme_assets(home, evidence):
         record['status'] = 'EXISTING_PROVIDERS_PRESERVED'
         save(evidence / 'assets.json', record)
         return record
-    target_names = {'gtk': ('.local/share/themes/Colorful-Dark', 'Colorful GTK Themes'),
-                    'icons': ('.local/share/icons/Colorful-Dark-Icons', 'Colorful Icons Themes/Colorful-Dark-Icons')}
+    data_home = Path(os.environ.get('XDG_DATA_HOME', str(home / '.local/share')))
+    if not data_home.is_absolute() or not data_home.is_relative_to(home):
+        raise ValueError('Missing theme assets require a user-owned data directory under HOME; existing paths preserved')
+    target_names = {'gtk': (data_home / 'themes/Colorful-Dark', 'Colorful GTK Themes'),
+                    'icons': (data_home / 'icons/Colorful-Dark-Icons', 'Colorful Icons Themes/Colorful-Dark-Icons')}
     for kind in needed:
         target = home / target_names[kind][0]
         parents(home, target)
