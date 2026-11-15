@@ -89,8 +89,10 @@ elif action=='get':
 elif action=='set':
  if key==os.environ.get('SET_FAIL'):sys.exit(23)
  value=sys.argv[4];state[key]=value if value.startswith("'") else repr(value);p.write_text(json.dumps(state))
+elif action=='reset':state[key]="'Original "+key+"'";p.write_text(json.dumps(state))
 else:sys.exit(2)
 ''')
+        self.tool('dconf', '#!/bin/sh\nexit 1\n')
         self.tool('hyprctl', '#!/bin/sh\nprintf "hyprctl %s\\n" "$*" >> "$CALL_LOG"\nexit 0\n')
         self.tool('pkg-config', '#!/bin/sh\nexit 1\n')
         self.tool('fc-match', '#!/bin/sh\nprintf "Noto Sans\\n"\n')
@@ -278,6 +280,23 @@ else:sys.exit(2)
         self.assertIn('installed_helper_sha256', report['gtk'])
         self.assertEqual(len(report['gtk_runtime_probes']), 2)
         self.assertIn('gtk_ini', report['other_appearance_providers'])
+
+    def test_unset_gtk_overrides_use_reset_and_retained_script_survives_temp_cleanup(self):
+        self.tool('dconf', '#!/bin/sh\nexit 0\n')
+        code, out, err = self.invoke()
+        self.assertEqual(code, 0, err)
+        report = self.report(out)
+        import shlex
+        recovery = shlex.split(report['gtk_recovery_command'])
+        self.assertTrue(Path(recovery[1]).is_file())
+        self.assertEqual(Path(recovery[1]).read_bytes(), self.script.read_bytes())
+        self.assertNotEqual(recovery[1], str(self.script))
+        journal = Path(recovery[-1])
+        self.assertTrue(all(row['is_unset'] for row in json.loads(journal.read_text())['user_overrides'].values()))
+        self.assertEqual(self.invoke('--restore-gtk', str(journal))[0], 0)
+        calls = (self.root / 'calls').read_text()
+        self.assertEqual(calls.count('reset org.gnome.desktop.interface '), 4)
+        self.assertEqual(json.loads(self.settings.read_text()), self.initial_settings)
 
     def test_actual_lua_startup_resolves_local_quoted_helper_and_keeps_apps(self):
         self.assertEqual(self.invoke('--plan')[0], 0)

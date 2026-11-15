@@ -205,13 +205,18 @@ def restore_gtk(path):
         observed = gtk_snapshot()
         if observed != now:
             raise ValueError('GTK preferences raced recovery; remaining values preserved')
-        result = bounded_probe(['gsettings', 'set', GTK_SCHEMA, key, value])
+        argv = ['gsettings', 'reset', GTK_SCHEMA, key] if row.get('user_overrides', {}).get(key, {}).get('is_unset') else ['gsettings', 'set', GTK_SCHEMA, key, value]
+        result = bounded_probe(argv)
         results.append(result)
         if result.get('exit') != 0 or result.get('timed_out'):
             row.update(recovery='PARTIAL', recovery_commands=results)
             save(path, row)
             raise ValueError('GTK recovery failed; inspect retained preference journal')
         now = gtk_snapshot()
+        if now[key] != value:
+            row.update(recovery='PARTIAL_DEFAULT_CHANGED', recovery_commands=results)
+            save(path, row)
+            raise ValueError('GTK recovery resolved to a changed default; inspect journal')
     row.update(recovery='RESTORED', recovery_commands=results)
     save(path, row)
     return row
@@ -219,8 +224,14 @@ def restore_gtk(path):
 
 def apply_gtk(helper, journal):
     before = gtk_snapshot()
-    record = {'host': socket.gethostname(), 'uid': os.getuid(), 'before': before,
-              'phase': 'APPLYING', 'scope': 'Four org.gnome.desktop.interface preferences only; separate from file rollback.'}
+    overrides = {}
+    for key in GTK_VALUES:
+        observed = bounded_probe(['dconf', 'read', '/org/gnome/desktop/interface/' + key])
+        overrides[key] = {'command': observed}
+        if observed.get('exit') == 0 and not observed.get('timed_out'):
+            overrides[key]['is_unset'] = not observed.get('stdout', '').strip()
+    record = {'host': socket.gethostname(), 'uid': os.getuid(), 'before': before, 'user_overrides': overrides,
+              'phase': 'APPLYING', 'scope': 'Four org.gnome.desktop.interface preference values; preserve unset overrides when dconf read succeeds, otherwise restore effective values only. Separate from file/asset rollback.'}
     save(journal, record)
     record['command'] = bounded_probe(['bash', str(helper)])
     record['after'] = gtk_snapshot()
@@ -391,6 +402,8 @@ def appearance_main(data):
             report = {'candidate': data['metadata']['candidate'], 'certification': 'NOT_CERTIFIED',
                       'scope': 'User-local file repair, four GTK preferences, absent official theme resources, offscreen Qt probes. No package commands, wallpaper generation, initializer, portal or service restart.'}
             status = 0
+            # Recovery must survive deletion of the temporary download folder.
+            shutil.copy2(Path(__file__).resolve(), out / 'update.py')
             try:
                 report['assets'] = ensure_theme_assets(home, out)
                 output = io.StringIO()
@@ -427,7 +440,7 @@ def appearance_main(data):
                     report['runtime_status'] = 'OFFSCREEN_VERIFIED_VISUAL_PENDING' if clean and status == 0 and all(row['status'] == 'OFFSCREEN_VERIFIED_VISUAL_PENDING' for row in report['qt_probes']) and all(report['providers'].values()) and all(row['status'] == 'SETTINGS_VERIFIED_VISUAL_PENDING' for row in report['gtk_runtime_probes']) else 'NATIVE_ACCEPTANCE_INCOMPLETE'
                     if not clean:
                         status = 3
-                    restore_command = shlex.join([sys.executable, str(Path(__file__).resolve()), '--restore-gtk', str(out / 'gtk.json')])
+                    restore_command = shlex.join([sys.executable, str(out / 'update.py'), '--restore-gtk', str(out / 'gtk.json')])
                     report['gtk_recovery_command'] = restore_command
                     print('GTK recovery:', restore_command)
                     if report['installation'].get('rollback_command'):
