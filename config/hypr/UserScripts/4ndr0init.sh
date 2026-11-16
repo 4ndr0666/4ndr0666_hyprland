@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -233,14 +234,20 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError('Another graphical initializer owns startup; no duplicate was launched.')
+        def terminated(number, frame):
+            raise SystemExit(128 + number)
+        previous = signal.signal(signal.SIGTERM, terminated)
         try:
-            print(json.dumps(runtime.ensure(), indent=2))
-            return 0
-        except BaseException:
-            for error in runtime.cleanup():
-                print('Owned-child cleanup also failed: ' + error, file=sys.stderr)
-            print('Established providers and any D-Bus-activated services were retained.', file=sys.stderr)
-            raise
+            try:
+                print(json.dumps(runtime.ensure(), indent=2))
+                return 0
+            except BaseException:
+                for error in runtime.cleanup():
+                    print('Owned-child cleanup also failed: ' + error, file=sys.stderr)
+                print('Established providers and any D-Bus-activated services were retained.', file=sys.stderr)
+                raise
+        finally:
+            signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == '__main__':

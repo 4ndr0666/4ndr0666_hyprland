@@ -52,7 +52,7 @@ class Receiver(unittest.TestCase):
         self.assertEqual(set(manifest),set(blobs)-{'SHA256SUMS'});return json.loads(blobs['report.json'])
     def test_actual_receiver_changes_only_initializer_and_records_all_protected_identities(self):
         code,j=self.invoke();self.assertEqual(code,0,self.error);after=self.inventory();self.assertEqual({k for k in after if after[k]!=self.before[k]},{'UserScripts/4ndr0init.sh'});self.assertEqual(self.file.read_bytes(),(ROOT/'config/hypr/UserScripts/4ndr0init.sh').read_bytes());self.assertEqual(self.file.stat().st_mode&0o777,0o755)
-        r=self.report();self.assertTrue(r['protected_preserved']);self.assertEqual(r['protected_before'],r['protected_after']);self.assertEqual(r['ownership_check']['argv'][-1],'--check');self.assertEqual(len(r['file_journal']['files']),1);self.assertIsNone(j['next_session_command'])
+        r=self.report();self.assertTrue(r['protected_preserved']);self.assertEqual(r['protected_before'],r['protected_after']);self.assertEqual(r['ownership_check']['argv'][-1],'--check');self.assertEqual(len(r['file_journal']['rows']),1);self.assertIsNone(j['next_session_command'])
     def test_repeat_and_guarded_rollback_restore_literal_original_and_mode(self):
         code,j=self.invoke();self.assertEqual(code,0,self.error);after=self.inventory();journal=str(Path(j['transaction'])/'journal.json');code,j=self.invoke();self.assertEqual(code,0,self.error);self.assertEqual(j['status'],'ALREADY_REPAIRED');self.assertEqual(self.inventory(),after)
         code,j=self.invoke('--rollback',journal);self.assertEqual(code,0,self.error);self.assertEqual(self.inventory(),self.before)

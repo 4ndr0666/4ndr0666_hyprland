@@ -84,6 +84,12 @@ class Session(unittest.TestCase):
         self.assertTrue(all(p.poll() is None for p in [foreign,own,second]))
     def test_actual_cleanup_only_terminates_owned_child_preserving_existing_process(self):
         foreign=self.spawn('existing-provider');own=self.spawn('owned-provider');self.r.children=[own];self.assertEqual(self.r.cleanup(),[]);self.assertIsNotNone(own.poll());self.assertIsNone(foreign.poll())
+    def test_sigterm_unwinds_owned_children_and_restores_signal_handler(self):
+        own=self.spawn('owned-provider');foreign=self.spawn('existing-provider');self.r.children=[own]
+        before=signal.getsignal(signal.SIGTERM)
+        self.r.ensure=lambda:os.kill(os.getpid(),signal.SIGTERM)
+        with mock.patch.object(module,'Runtime',return_value=self.r),mock.patch.object(sys,'argv',['4ndr0init.sh']),contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as caught:module.main()
+        self.assertEqual(caught.exception.code,143);self.assertEqual(signal.getsignal(signal.SIGTERM),before);self.assertIsNotNone(own.poll());self.assertIsNone(foreign.poll())
     def test_unsafe_context_runtime_and_root_refuse_before_control(self):
         with mock.patch.dict(os.environ,{'HYPRLAND_INSTANCE_SIGNATURE':''}),self.assertRaises(ValueError):module.Runtime()
         self.root.chmod(0o777)
