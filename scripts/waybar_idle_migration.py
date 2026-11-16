@@ -8,7 +8,7 @@ TOKEN=re.compile(r'\s+|//[^\n]*|/\*.*?\*/|"(?:[^"\\]|\\.)*"|[{}\[\]:,]|-?(?:0|[1
 class Jsonc:
     def __init__(self,text,allow_duplicate_unrelated=False):
         if len(text.encode())>262144:raise ValueError('JSONC exceeds256KiB')
-        self.text=text;self.tokens=[];self.nodes=[];self.duplicates=[];self.allow_duplicate_unrelated=allow_duplicate_unrelated;pos=0
+        self.text=text;self.tokens=[];self.nodes=[];self.duplicates=[];self.allow_duplicate_unrelated=allow_duplicate_unrelated;pos=1 if text.startswith('\ufeff') else 0
         while pos<len(text):
             match=TOKEN.match(text,pos)
             if not match:raise ValueError('Invalid JSONC token at '+str(pos))
@@ -66,7 +66,12 @@ def migrate_waybar(raw,legacy):
         elif isinstance(value,str) and value.startswith('custom/hypridle'):
             if len(path)>1 and path[-2] in ['modules','modules-left','modules-center','modules-right']:
                 if value!='custom/hypridle':raise ValueError('Named custom idle instance requires review; preserved')
-                edits.append((node['start'],node['end'],'"idle_inhibitor"'));changes.append('native-module-reference')
+                parent=parsed.root['value']
+                for component in path[:-1]:parent=parent[component]
+                if 'idle_inhibitor' in parent or parent.index(value)!=path[-1]:
+                    edits.append((node['start'],node['member_end'],''));changes.append('deduplicate-native-reference')
+                else:
+                    edits.append((node['start'],node['end'],'"idle_inhibitor"'));changes.append('native-module-reference')
     for start,end,new in sorted(edits,reverse=True):text=text[:start]+new+text[end:]
     Jsonc(text,allow_duplicate_unrelated=True)  # Unrelated original duplicate fields remain literal.
     return text.encode(),changes

@@ -64,7 +64,8 @@ class Receiving(unittest.TestCase):
             self.assertEqual(argv,['bash','-n']);return actual_run(argv,*args,**kwargs)
         with mock.patch.object(subprocess,'run',side_effect=syntax_only):code,j,err=self.invoke()
         self.assertEqual(code,0,err);after=self.inventory();changed={p for p in set(after)|set(self.before) if after.get(p)!=self.before.get(p)}
-        self.assertEqual(changed,{'.config/hypr/configs/Startup_Apps.lua','.config/hypr/scripts/IdleSession.py','.config/hypr/scripts/Hypridle.sh','.config/waybar/Modules','.config/waybar/ModulesCustom','.config/waybar/config'})
+        active=str((self.waybar/'config').resolve().relative_to(self.home))
+        self.assertEqual(changed,{'.config/hypr/configs/Startup_Apps.lua','.config/hypr/scripts/IdleSession.py','.config/hypr/scripts/Hypridle.sh','.config/waybar/Modules','.config/waybar/ModulesCustom',active})
         self.assertFalse((self.home/'SHOULD_NOT_RUN').exists());r=self.report(j);self.assertTrue(r['protected_preserved']);self.assertEqual(len(r['installed']),6);self.assertTrue(r['active_graph']['native_references'])
         value=Jsonc((self.waybar/'Modules').read_text()).root['value']['idle_inhibitor'];self.assertEqual(value['on-click-right'],'hyprlock');self.assertNotIn('on-click',value)
     def test_repeat_receipt_and_real_file_rollback_preserve_the_original_tree(self):

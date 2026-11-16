@@ -25,8 +25,13 @@ class Migration(unittest.TestCase):
         raw=b'{"modules-left":["custom/hypridle"],"tooltip":"custom/hypridle","include":"x//y","x":"brace } comma , quote \\\""}'
         after,_=migrate_waybar(raw,self.legacy);expected=Jsonc(raw.decode()).root['value'];expected['modules-left']=['idle_inhibitor'];self.assertEqual(Jsonc(after.decode()).root['value'],expected)
     def test_comments_trailing_commas_arrays_and_unicode(self):
-        raw='[//comment\n{"modules-right":["custom/hypridle",],"label":"🌈",},]'.encode();after,_=migrate_waybar(raw,self.legacy)
+        raw='\ufeff[//comment\n{"modules-right":["custom/hypridle",],"label":"🌈",},]'.encode();after,_=migrate_waybar(raw,self.legacy)
         self.assertEqual(Jsonc(after.decode()).root['value'],[{'modules-right':['idle_inhibitor'],'label':'🌈'}]);self.assertIn(b'//comment',after)
+        self.assertTrue(after.startswith(b'\xef\xbb\xbf'))
+    def test_existing_native_and_repeated_legacy_buttons_converge_to_one_native_button(self):
+        for items in [['custom/hypridle','idle_inhibitor','clock'],['custom/hypridle','custom/hypridle','clock']]:
+            after,_=migrate_waybar(json.dumps({'modules-left':items}).encode(),self.legacy)
+            self.assertEqual(Jsonc(after.decode()).root['value']['modules-left'],['idle_inhibitor','clock'])
     def test_critical_duplicates_unknown_actions_and_named_legacy_instances_refused(self):
         for text in ['{"idle_inhibitor":{},"idle_inhibitor":{}}','{"idle_inhibitor":{"on-click-right":"my-app"}}','{"idle_inhibitor":{"on-click":"pkill hypridle"}}','{"modules-left":["custom/hypridle#other"]}','{"custom/hypridle":{"exec":"my-personal-command"}}']:
             with self.subTest(text=text),self.assertRaises(ValueError):migrate_waybar(text.encode(),self.legacy)
