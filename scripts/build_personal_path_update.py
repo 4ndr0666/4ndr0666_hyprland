@@ -109,7 +109,7 @@ def metadata(ref):
         if not isinstance(name,str) or path.is_absolute() or '..' in path.parts or path.as_posix()!=name:
             raise ValueError('invalid source capture path')
     source_paths=sorted(set(source_paths)|{'hyprland.lua','configs/Startup_Apps.lua','UserConfigs/Startup_Apps.lua','UserScripts/4ndr0init.sh'})
-    owner_hashes={sha(blob(BASE,'config/hypr/UserScripts/4ndr0init.sh')),capture['files']['UserScripts/4ndr0init.sh']}
+    owner_hashes={sha(blob(BASE,'config/hypr/UserScripts/4ndr0init.sh')),sha(blob(ref,'config/hypr/UserScripts/4ndr0init.sh')),capture['files']['UserScripts/4ndr0init.sh']}
     return {'candidate':ref,'hosts':['theworkpc','gup-pi4'],'loaders':sorted(loaders),'files':files,'startup_owner_hashes':sorted(owner_hashes),'capture_files':sorted(capture['files']),'source_capture_files':source_paths,
             'external_commands':['kitty','alacritty','rofi','yad','sudo','mpv','lf','vidcut','4ndr0pac','4ndr0service','jdownloader','st','awww','awww-daemon','nm-applet','nm-tray','wofi_media.sh','wl-media','wl-record','play-with-mpv','play-with-mpv.py','mpvplay'],
             'external_files':['$HOME/.config/kitty/kitty.conf','$HOME/.config/alacritty/alacritty.toml','$HOME/.config/hyprcat/scripts/gtkthemes','$HOME/.config/hyprcat/scripts/notifications','$HOME/.config/hyprcat/scripts/statusbar','$HOME/.config/hyprcat/alacritty/colors.toml','$HOME/.config/hyprcat/alacritty/fonts.toml','$HOME/.local/bin/vidcut','$HOME/.local/bin/dmenuhandler','$HOME/.local/bin/torwrap','$HOME/.local/bin/mpvplay','$HOME/.local/bin/wofi_media.sh','$HOME/.local/bin/wl-record','/usr/local/bin/play-with-mpv.py','/usr/local/bin/st','/usr/bin/mem-police','/home/git/clone/4ndr0666/scr/media/dorkmaster/dorkmaster.py']}

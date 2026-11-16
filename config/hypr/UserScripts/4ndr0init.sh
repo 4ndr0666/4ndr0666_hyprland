@@ -18,6 +18,12 @@ import sys
 import time
 
 
+class StartupFailure(RuntimeError):
+    def __init__(self, message, code=1):
+        super().__init__(message)
+        self.exit_status = code if 0 < code < 256 else 128 - code if -127 <= code < 0 else 1
+
+
 class Runtime:
     def __init__(self):
         if os.geteuid() == 0:
@@ -37,7 +43,12 @@ class Runtime:
 
     def command(self, argv, timeout=4):
         # Replies are bounded after capture; providers here are local trusted tools.
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, env=self.env, timeout=timeout)
+        try:
+            p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, env=self.env, timeout=timeout)
+        except FileNotFoundError as error:
+            raise StartupFailure('Command not found: ' + argv[0], 127) from error
+        except PermissionError as error:
+            raise StartupFailure('Command is not executable: ' + argv[0], 126) from error
         if len(p.stdout) + len(p.stderr) > 65536:
             raise ValueError('Provider reply exceeds64KiB: ' + argv[0])
         return p.returncode, p.stdout.decode('utf-8', errors='replace')
@@ -74,8 +85,9 @@ class Runtime:
         if not self.bus_ready():
             raise ValueError('The selected D-Bus session bus is not reachable.')
         for argv in [['dbus-update-activation-environment', '--systemd', 'WAYLAND_DISPLAY', 'XDG_CURRENT_DESKTOP', 'HYPRLAND_INSTANCE_SIGNATURE'], ['systemctl', '--user', 'import-environment', 'WAYLAND_DISPLAY', 'XDG_CURRENT_DESKTOP', 'HYPRLAND_INSTANCE_SIGNATURE']]:
-            if self.command(argv)[0]:
-                raise ValueError('Session environment import failed: ' + argv[0])
+            code, _ = self.command(argv)
+            if code:
+                raise StartupFailure('Session environment import failed: ' + argv[0], code)
 
     def service(self, name):
         argv = ['systemctl', '--user', 'show', '--no-pager', '--property=LoadState', '--property=ActiveState', '--property=UnitFileState', '--', name]
@@ -138,7 +150,12 @@ class Runtime:
             info = os.fstat(log.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_mode & 0o077:
                 raise ValueError('Unsafe provider log preserved: ' + str(path))
-            child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=self.env, close_fds=True)
+            try:
+                child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=self.env, close_fds=True)
+            except FileNotFoundError as error:
+                raise StartupFailure('Command not found: ' + argv[0], 127) from error
+            except PermissionError as error:
+                raise StartupFailure('Command is not executable: ' + argv[0], 126) from error
         self.children.append(child)
         self.events.append(dict(provider=name, action='DIRECT_CHILD_STARTED', pid=child.pid, log=str(path)))
         return child
@@ -147,7 +164,7 @@ class Runtime:
         deadline = time.monotonic() + 6
         while True:
             if child is not None and child.poll() is not None:
-                raise ValueError(name + ' exited during startup, status ' + str(child.returncode))
+                raise StartupFailure(name + ' exited during startup, status ' + str(child.returncode), child.returncode)
             if check():
                 return
             if time.monotonic() >= deadline:
@@ -253,7 +270,7 @@ def main():
 if __name__ == '__main__':
     try:
         raise SystemExit(main())
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, StartupFailure, subprocess.SubprocessError) as error:
         print('Graphical initialization stopped: ' + str(error), file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(getattr(error, 'exit_status', 1))
 PY

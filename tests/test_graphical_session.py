@@ -90,6 +90,13 @@ class Session(unittest.TestCase):
         self.r.ensure=lambda:os.kill(os.getpid(),signal.SIGTERM)
         with mock.patch.object(module,'Runtime',return_value=self.r),mock.patch.object(sys,'argv',['4ndr0init.sh']),contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as caught:module.main()
         self.assertEqual(caught.exception.code,143);self.assertEqual(signal.getsignal(signal.SIGTERM),before);self.assertIsNotNone(own.poll());self.assertIsNone(foreign.poll())
+    def test_real_child_exit_status_and_import_failure_remain_specific(self):
+        child=self.r.start('owned-failure',[sys.executable,'-c','raise SystemExit(7)'])
+        with self.assertRaises(module.StartupFailure) as caught:self.r.wait_ready(lambda:False,'owned-failure',child)
+        self.assertEqual(caught.exception.exit_status,7);self.assertEqual(self.r.cleanup(),[])
+        self.r.bus_ready=mock.Mock(return_value=True);self.r.command=mock.Mock(return_value=(9,''))
+        with self.assertRaises(module.StartupFailure) as caught:self.r.prepare_bus()
+        self.assertEqual(caught.exception.exit_status,9)
     def test_unsafe_context_runtime_and_root_refuse_before_control(self):
         with mock.patch.dict(os.environ,{'HYPRLAND_INSTANCE_SIGNATURE':''}),self.assertRaises(ValueError):module.Runtime()
         self.root.chmod(0o777)
