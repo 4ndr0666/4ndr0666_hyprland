@@ -39,17 +39,15 @@ if name=='notify-send':
  raise SystemExit(int(os.environ.get('NOTIFY_RC','0')))
 if name=='timeout':
  import subprocess
-import signal
-import time
  raise SystemExit(subprocess.run(sys.argv[2:]).returncode)
 if name=='swappy':
  Path(os.environ['EDITOR_CAPTURE']).write_bytes(Path(sys.argv[-1]).read_bytes())
  raise SystemExit(int(os.environ.get('SWAPPY_RC','0')))
-''');helper.chmod(0o755)
+''');compile(helper.read_text(),str(helper),'exec');helper.chmod(0o755)
         for name in ['grim','wl-copy','hyprctl','slurp','notify-send','sleep','timeout','swappy','xdg-open']:(self.bin/name).symlink_to('fake')
         sound=self.home/'.config/hypr/scripts/Sounds.sh';sound.parent.mkdir(parents=True);sound.symlink_to(helper)
         self.env={**os.environ,'HOME':str(self.home),'PATH':str(self.bin)+':'+os.environ['PATH'],'CALLS':str(self.calls),'PNG':base64.b64encode(PNG).decode(),'CLIPBOARD':str(self.clipboard),'EDITOR_CAPTURE':str(self.home/'editor-input'),'WINDOW':json.dumps(dict(at=[-20,4],size=[30,40],**{'class':'bad/app ../../name'}))}
-    def invoke(self,mode,**extra):return subprocess.run(['bash',str(SCRIPT),mode],env={**self.env,**extra},capture_output=True,text=True,timeout=8)
+    def invoke(self,mode,**extra):return subprocess.run(['/bin/bash',str(SCRIPT),mode],env={**self.env,**extra},capture_output=True,text=True,timeout=8)
     def log(self):return [json.loads(x) for x in self.calls.read_text().splitlines()] if self.calls.exists() else []
     def captures(self):return [p for p in self.dir.iterdir() if p!=self.sentinel]
     def assert_preserved(self):self.assertEqual(self.sentinel.read_bytes(),b'keep original');self.assertFalse(list(self.dir.glob('.screenshot.*')))
@@ -92,7 +90,10 @@ if name=='swappy':
         collision=self.dir/'Screenshot_01-Jan_00-00-00_FIXED1.png';collision.write_bytes(b'keep collision')
         p=self.invoke('--now',FIXED_TEMP=str(temporary));self.assertNotEqual(p.returncode,0);self.assertEqual(collision.read_bytes(),b'keep collision');self.assertEqual(self.clipboard.read_bytes(),b'previous clipboard');self.assert_preserved()
     def test_notification_open_preserves_saved_file_and_passes_one_quoted_path(self):
-        p=self.invoke('--now',ACTION='action1');self.assertEqual(p.returncode,0,p.stderr);open_call=next(c for c in self.log() if c[0]=='xdg-open');self.assertEqual(len(open_call),2);self.assertEqual(Path(open_call[1]).read_bytes(),PNG);self.assert_preserved()
+        p=self.invoke('--now',ACTION='action1');self.assertEqual(p.returncode,0,p.stderr)
+        deadline=time.monotonic()+2
+        while not any(c[0]=='xdg-open' for c in self.log()) and time.monotonic()<deadline:time.sleep(.01)
+        open_call=next(c for c in self.log() if c[0]=='xdg-open');self.assertEqual(len(open_call),2);self.assertEqual(Path(open_call[1]).read_bytes(),PNG);self.assert_preserved()
     def test_missing_capture_provider_refuses_before_any_file_or_clipboard_change(self):
         (self.bin/'grim').unlink();p=self.invoke('--now',PATH=str(self.bin));self.assertEqual(p.returncode,127,p.stderr);self.assertEqual(self.captures(),[]);self.assertEqual(self.clipboard.read_bytes(),b'previous clipboard');self.assert_preserved()
     def test_termination_during_capture_cleans_only_owned_temporary(self):
