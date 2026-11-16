@@ -26,4 +26,40 @@ if Touchpad_Device ~= "" then
     })
 end
 
+
+-- Share requested state between the hardware hotkey and the manual helper.
+-- Reloading this profile resets the tracker alongside its enabled=true default.
+-- This tracks our requests; it is not a physical-state getter for other tools.
+local touchpad_requests = {}
+_G.__4ndr0666_touchpad_control_v1 = function(action, override_name)
+    if action ~= "toggle" and action ~= "enable" and action ~= "disable" then
+        error("Unsupported touchpad action")
+    end
+    local name = override_name or Touchpad_Device
+    if type(name) ~= "string" or name == "" then
+        error("Touchpad device is not configured in UserConfigs/Laptops.lua")
+    end
+    name = name:gsub(" ", "-")
+    if type(hl.get_devices) ~= "function" then
+        error("This Hyprland build does not expose the required device API")
+    end
+    local matches = 0
+    for _, device in ipairs(hl.get_devices()) do
+        if device.type == "pointer" and device.name == name then
+            matches = matches + 1
+        end
+    end
+    if matches ~= 1 then
+        error("Expected one connected pointer matching the configured touchpad")
+    end
+    local previous = touchpad_requests[name]
+    if previous == nil then previous = true end
+    local requested
+    if action == "toggle" then requested = not previous
+    else requested = action == "enable" end
+    hl.device({ name = name, enabled = requested })
+    touchpad_requests[name] = requested
+    return requested
+end
+
 return true
