@@ -26,14 +26,14 @@ def processes(context):
     for path in Path('/proc').iterdir():
         if not path.name.isdecimal():continue
         count+=1
-        if count>8192 or time.monotonic()>deadline:raise ValueError('Process inventory incomplete; no daemon launched.')
+        if count>8192 or time.monotonic()>deadline:raise ValueError('Process inventory incomplete.')
         try:
             if path.stat().st_uid!=os.getuid() or (path/'comm').read_text().strip()!='hypridle':continue
             fields=(path/'stat').read_text().rsplit(')',1)[1].split()
             if fields[0] in ['Z','X']:continue
             before=fields[19]
             with (path/'environ').open('rb') as stream:raw=stream.read(65537)
-            if len(raw)>65536:raise ValueError('Idle environment exceeds capture limit; no daemon launched.')
+            if len(raw)>65536:raise ValueError('Idle environment exceeds capture limit.')
             env=dict(part.split(b'=',1) for part in raw.split(b'\0') if b'=' in part)
             if not all(env.get(k.encode())==v.encode() for k,v in context.items()):continue
             with (path/'cgroup').open('rb') as stream:raw_group=stream.read(16385)
@@ -41,7 +41,7 @@ def processes(context):
             after=(path/'stat').read_text().rsplit(')',1)[1].split()[19]
             if before==after:found.append(dict(pid=int(path.name),start_ticks=int(before),cgroup=raw_group.decode()))
         except FileNotFoundError:continue
-        except (PermissionError,IndexError) as error:raise ValueError('Idle process identity unreadable; no daemon launched.') from error
+        except (PermissionError,IndexError) as error:raise ValueError('Idle process identity unreadable.') from error
     return found
 
 
@@ -118,7 +118,9 @@ def ensure(context):
         deadline=time.monotonic()+2
         while time.monotonic()<deadline:
             if child.poll() is not None:raise ValueError('Direct idle daemon exited during startup (exit '+str(child.returncode)+').')
-            matches=processes(context)
+            try:matches=processes(context)
+            except (OSError,ValueError) as error:
+                return dict(state='START_UNCONFIRMED',pids=[child.pid],reason='Child was launched and retained; post-start inventory unavailable: '+str(error))
             if any(v['pid']==child.pid for v in matches):
                 return dict(state='STARTED_PENDING',ownership='direct-session',pids=[child.pid],reason='Direct process observed; Wayland/lock behavior requires native acceptance.')
             time.sleep(.05)

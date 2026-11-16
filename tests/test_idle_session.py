@@ -1,6 +1,7 @@
 """Actual Linux process and CLI ownership tests; systemctl is explicitly faked."""
 import json
 import ctypes
+import importlib.util
 import os
 from pathlib import Path
 import signal
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -117,6 +119,12 @@ if pid!='0':print('ControlGroup='+Path('/proc',pid,'cgroup').read_text().strip()
         after=subprocess.check_output([lua,str(harness),str(ROOT/'config/hypr/configs/Startup_Apps.lua')],env=self.env,text=True).splitlines()
         index=before.index('hypridle');self.assertEqual(after[:index]+after[index+1:],before[:index]+before[index+1:])
         self.assertEqual(shlex.split(after[index]),['python3',str(self.config/'scripts/IdleSession.py'),'start'])
+    def test_post_launch_inventory_failure_reports_the_retained_child(self):
+        spec=importlib.util.spec_from_file_location('idle_failure_fixture',self.script);api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
+        child=self.spawn()
+        with mock.patch.dict(os.environ,self.env,clear=True),mock.patch.object(api,'inventory',return_value={'state':'NOT_RUNNING'}),mock.patch.object(api,'processes',side_effect=PermissionError('fixture inventory denied')),mock.patch.object(api.subprocess,'Popen',return_value=child):
+            result=api.ensure(api.session())
+        self.assertEqual(result['state'],'START_UNCONFIRMED');self.assertEqual(result['pids'],[child.pid]);self.assertIn('was launched and retained',result['reason']);self.assertIsNone(child.poll())
 
 
 if __name__=='__main__':unittest.main(verbosity=2)
