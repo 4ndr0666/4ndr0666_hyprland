@@ -74,6 +74,7 @@ ENV_LAT = os.getenv("WEATHER_LAT")
 ENV_LON = os.getenv("WEATHER_LON")
 # Optional manual place override for tooltip (and optional forward geocoding)
 ENV_PLACE = os.getenv("WEATHER_PLACE") or os.getenv("WEATHER_CITY")
+ENV_PLACE_EXPLICIT = bool(ENV_PLACE and ENV_PLACE.strip())
 
 
 def read_place_config(path: Path) -> Optional[str]:
@@ -821,7 +822,10 @@ def build_aqi_info(aqi: Optional[Dict[str, Any]]) -> str:
 
 
 def build_place_str(lat: float, lon: float, place: Optional[str]) -> str:
-    effective_place = MANUAL_PLACE or ENV_PLACE or place
+    # An explicitly supplied label keeps its historical override semantics.
+    # A saved default must not relabel a separate explicit coordinate request.
+    display_override = ENV_PLACE if ENV_PLACE_EXPLICIT or (ENV_LAT is None and ENV_LON is None) else None
+    effective_place = MANUAL_PLACE or display_override or place
     if effective_place:
         return effective_place
     return f"{lat:.3f}, {lon:.3f}"
