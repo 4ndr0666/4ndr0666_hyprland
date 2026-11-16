@@ -53,7 +53,7 @@ class Capture(fixture.Capture):
         self.assertEqual(private.read_text(),'keep');self.assertEqual(log.read_text(),'provider diagnostic\n')
 
     def test_insecure_runtime_and_large_or_hardlinked_sources_are_not_read(self):
-        runtime=self.home/'runtime';runtime.mkdir(mode=0o755);report={};blobs={}
+        runtime=self.home/'runtime';runtime.mkdir(mode=0o755);runtime.chmod(0o755);report={};blobs={}
         with mock.patch.dict(os.environ,{'XDG_RUNTIME_DIR':str(runtime)}):self.m.capture_lock_logs(report,blobs)
         self.assertIn('lock_logs_error',report);self.assertFalse(blobs)
         source=self.home/'large';source.write_bytes(b'x'*262145)
