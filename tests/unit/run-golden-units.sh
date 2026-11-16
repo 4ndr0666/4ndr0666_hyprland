@@ -63,6 +63,7 @@ TESTS=(
   tests/unit/test-lock-weather.sh
   tests/unit/test-weather-cache.sh
   tests/unit/test-idle-origin.sh
+  tests/unit/test-session-actions-capture.sh
   tests/unit/test-idle-session.sh
   tests/unit/test-idle-startup-update.sh
   tests/unit/test-waybar-native-idle.sh

@@ -104,7 +104,7 @@ def query(argv):
     return record
 
 
-def output_directory(home):
+def output_directory(home,prefix='idle-origin-review-'):
     path=home
     for part in ['.local','state','gup-r7']:
         path=path/part
@@ -112,7 +112,7 @@ def output_directory(home):
         except FileExistsError:pass
         info=path.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o022:raise ValueError('Untrusted evidence directory')
-    return Path(tempfile.mkdtemp(prefix='idle-origin-review-',dir=path))
+    return Path(tempfile.mkdtemp(prefix=prefix,dir=path))
 
 
 def collect():
