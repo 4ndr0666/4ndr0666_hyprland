@@ -38,6 +38,10 @@ class Runtime:
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError('XDG_RUNTIME_DIR is not a private owned directory.')
         self.env = dict(os.environ)
+        # Never let an observation implicitly autolaunch a bus through libdbus.
+        address = self.env.get('DBUS_SESSION_BUS_ADDRESS', '')
+        if not address or 'autolaunch:' in address:
+            self.env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=' + str(self.directory / 'bus')
         self.children = []
         self.events = []
 

@@ -97,6 +97,13 @@ class Session(unittest.TestCase):
         self.r.bus_ready=mock.Mock(return_value=True);self.r.command=mock.Mock(return_value=(9,''))
         with self.assertRaises(module.StartupFailure) as caught:self.r.prepare_bus()
         self.assertEqual(caught.exception.exit_status,9)
+    def test_missing_or_autolaunch_bus_address_cannot_start_bus_during_observation(self):
+        for address in ['', 'autolaunch:', 'unix:path=/missing;autolaunch:']:
+            with mock.patch.dict(os.environ,{'DBUS_SESSION_BUS_ADDRESS':address}):r=module.Runtime()
+            self.assertEqual(r.env['DBUS_SESSION_BUS_ADDRESS'],'unix:path='+str(self.root/'bus'))
+            r.command=mock.Mock(return_value=(1,''))
+            with self.assertRaisesRegex(ValueError,'observation made no changes'):r.check()
+            self.assertEqual(len(r.command.call_args_list),1);self.assertEqual(r.command.call_args.args[0][-1],'org.freedesktop.DBus.Peer.Ping')
     def test_unsafe_context_runtime_and_root_refuse_before_control(self):
         with mock.patch.dict(os.environ,{'HYPRLAND_INSTANCE_SIGNATURE':''}),self.assertRaises(ValueError):module.Runtime()
         self.root.chmod(0o777)
