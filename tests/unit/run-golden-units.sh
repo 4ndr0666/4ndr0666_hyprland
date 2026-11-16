@@ -108,6 +108,7 @@ TESTS=(
   tests/unit/test-4ndr0init-lifecycle.sh
   tests/unit/test-network-backend.sh
   tests/unit/test-graphical-runtime-deployment.sh
+  tests/unit/test-graphical-session-ownership.sh
   tests/unit/test-keyboard-layout-lifecycle.sh
   tests/unit/test-wallpaper-effect-lifecycle.sh
   tests/unit/test-themechanger-lifecycle.sh
