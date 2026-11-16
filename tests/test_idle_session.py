@@ -79,9 +79,19 @@ if pid!='0':print('ControlGroup='+Path('/proc',pid,'cgroup').read_text().strip()
         deadline=time.monotonic()+2
         while (len(self.spawn_rows())<=count or not (self.home/('ready-'+str(child.pid))).exists()) and time.monotonic()<deadline:time.sleep(.01)
         self.assertGreater(len(self.spawn_rows()),count);self.assertTrue((self.home/('ready-'+str(child.pid))).exists());return child
+    def wait_for_fixture_ready(self,pids):
+        # execve can expose the script basename in /proc before Python runs.
+        # STARTED_PENDING is process observation, not our fake's log readiness.
+        deadline=time.monotonic()+2
+        while time.monotonic()<deadline:
+            if all((self.home/('ready-'+str(pid))).exists() for pid in pids):return
+            time.sleep(.01)
+        self.fail('Owned provider fixture did not acknowledge startup')
     def invoke(self,action='start',**env):
         p=subprocess.run([sys.executable,'-B',str(self.script),action],env={**self.env,**env},capture_output=True,text=True,timeout=10)
-        return p,json.loads(p.stdout)
+        result=json.loads(p.stdout)
+        if result.get('state')=='STARTED_PENDING':self.wait_for_fixture_ready(result['pids'])
+        return p,result
     def test_enabled_service_has_sole_startup_authority_without_control_action(self):
         child=self.spawn();p,j=self.invoke(UNIT_MODE='active',UNIT_PID=str(child.pid));self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(j['ownership'],'user-service');self.assertEqual(len(self.spawn_rows()),1);self.assertIsNone(child.poll())
     def test_pending_enabled_service_is_not_raced_by_direct_spawn(self):
@@ -105,8 +115,10 @@ if pid!='0':print('ControlGroup='+Path('/proc',pid,'cgroup').read_text().strip()
     def test_concurrent_start_checks_create_only_one_daemon(self):
         children=[subprocess.Popen([sys.executable,'-B',str(self.script),'start'],env=self.env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for _ in range(3)]
         try:
+            pids=set()
             for p in children:
-                out,err=p.communicate(timeout=12);self.assertEqual(p.returncode,0,out+err)
+                out,err=p.communicate(timeout=12);self.assertEqual(p.returncode,0,out+err);pids.update(json.loads(out).get('pids',[]))
+            self.assertTrue(pids);self.wait_for_fixture_ready(pids)
             self.assertEqual(len(self.spawn_rows()),1)
         finally:
             for p in children:
