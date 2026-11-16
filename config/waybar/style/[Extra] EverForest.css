@@ -215,7 +215,6 @@ window#waybar.hidden {
   background-color: @bg0;
 }
 
-#custom-hypridle,
 #idle_inhibitor {
   padding: 0px 5px;
   border-radius: 5px;
@@ -225,7 +224,6 @@ window#waybar.hidden {
   color: @black;
 }
 /*-----Indicators----*/
-#custom-hypridle.notactive,
 #idle_inhibitor.activated {
   background-color: @fg;
     border-bottom: 8px solid rgba(0, 0, 0, 0.2);
@@ -299,7 +297,6 @@ window#waybar.hidden {
 #custom-nightlight,
 #custom-lock,
 #custom-hint,
-#custom-hypridle,
 #custom-menu,
 #custom-playerctl,
 #custom-power_vertical,

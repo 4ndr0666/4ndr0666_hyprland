@@ -65,7 +65,6 @@ window#waybar.hidden {
 #custom-nightlight,
 #custom-lock,
 #custom-hint,
-#custom-hypridle,
 #custom-menu,
 #custom-power_vertical,
 #custom-power,
@@ -113,7 +112,6 @@ window#waybar.hidden {
 }
 
 /*-----Indicators----*/
-#custom-hypridle.notactive,
 #idle_inhibitor.activated {
 	color: cyan;
     border-bottom: 8px solid rgba(0, 0, 0, 0.2);

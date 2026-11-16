@@ -100,7 +100,6 @@ window#waybar.empty #window {
 #custom-nightlight,
 #custom-lock,
 #custom-hint,
-#custom-hypridle,
 #custom-menu,
 #custom-playerctl,
 #custom-power_vertical,
@@ -141,7 +140,6 @@ window#waybar.empty #window {
 }
 
 /*-----Indicators----*/
-#custom-hypridle.notactive,
 #idle_inhibitor.activated {
 	color: #39FF14;
     border-bottom: 8px solid rgba(0, 0, 0, 0.2);

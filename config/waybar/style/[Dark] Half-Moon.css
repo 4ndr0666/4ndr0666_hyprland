@@ -123,7 +123,6 @@ color: #F3F4F5;
 #custom-nightlight,
 #custom-dot_update,
 #custom-swaync,
-#custom-hypridle,
 #idle_inhibitor,
 #clock {
 	color: #B8CC52;
@@ -134,7 +133,6 @@ color: #F3F4F5;
 }
 
 /*-----Indicators----*/
-#custom-hypridle.notactive,
 #idle_inhibitor.activated {
 	color: #39FF14;
     border-bottom: 1px solid rgba(26,27,38,0);

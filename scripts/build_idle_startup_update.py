@@ -24,8 +24,7 @@ def startup(raw):
     return raw.replace(before,b'    -- Respect the configured idle owner; do not race a user service.\n    hl.exec_cmd("python3 " .. '+quote.encode()+b'(scriptsDir .. "/IdleSession.py") .. " start")\n')
 
 
-def build(ref,output):
-    ref=subprocess.check_output(['git','-C',str(ROOT),'rev-parse',ref+'^{commit}'],text=True,timeout=15).strip()
+def configuration(ref):
     pins=json.loads(blob(ref,FIX+'receipt-pins.json'));native=blob(ref,FIX+'configs/Startup_Apps.lua')
     if sha(native)!=pins['.config/hypr/configs/Startup_Apps.lua']:raise ValueError('Native startup fixture identity mismatch')
     canonical_before=blob(BASE,'config/hypr/configs/Startup_Apps.lua');canonical_after=blob(ref,'config/hypr/configs/Startup_Apps.lua')
@@ -44,8 +43,14 @@ def build(ref,output):
                 description='Repair only the reviewed idle startup statement and install its owner-check helper; no live daemon/service action.',
                 help_epilog='Common commands:\n  python3 update.py                  # file-only repair and private receipt\n  python3 update.py --plan           # check without applying\n  python3 update.py --rollback FILE  # guarded file rollback',
                 scope='Startup_Apps.lua idle statement plus IdleSession.py only. No service administration, daemon signal/start, graphical reload, logout, packages, lock or idle policy change. Current duplicates remain until a separately authorized native activation.')
+    return dict(metadata=data,config=config)
+
+
+def build(ref,output):
+    ref=subprocess.check_output(['git','-C',str(ROOT),'rev-parse',ref+'^{commit}'],text=True,timeout=15).strip()
+    data=configuration(ref)
     raw=b'#!/usr/bin/env python3\n'+blob(ref,'scripts/user_tools_update_runtime.py')+b'\n'+blob(ref,'scripts/idle_startup_update_runtime.py')
-    encoded=base64.b64encode(json.dumps(dict(metadata=data,config=config),sort_keys=True,separators=(',',':')).encode())
+    encoded=base64.b64encode(json.dumps(data,sort_keys=True,separators=(',',':')).encode())
     raw+=b'\nDATA=json.loads(base64.b64decode("'+encoded+b'"))\nif __name__=="__main__":\n    raise SystemExit(main(DATA["config"],lambda c,h:select_idle_startup(DATA["metadata"],c,h)))\n'
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     if output.exists() and output.read_bytes()!=raw:raise ValueError('Artifact differs; choose another output path')

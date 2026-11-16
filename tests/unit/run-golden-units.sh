@@ -64,6 +64,8 @@ TESTS=(
   tests/unit/test-idle-origin.sh
   tests/unit/test-idle-session.sh
   tests/unit/test-idle-startup-update.sh
+  tests/unit/test-waybar-native-idle.sh
+  tests/unit/test-native-idle-update.sh
   tests/unit/test-darklight-retirement.sh
   tests/unit/test-lf-hint-alignment.sh
   tests/unit/test-user-tool-launchers.sh

@@ -144,7 +144,6 @@ tooltip {
 #custom-nightlight,
 #custom-lock,
 #custom-hint,
-#custom-hypridle,
 #custom-menu,
 #custom-playerctl,
 #custom-power_vertical,
@@ -246,7 +245,6 @@ tooltip {
 	animation-direction: alternate;
 }
 
-#custom-hypridle,
 #custom-lock,
 #idle_inhibitor {
     color: @teal;
@@ -254,7 +252,6 @@ tooltip {
 }
 
 /*-----Indicators----*/
-#custom-hypridle.notactive,
 #idle_inhibitor.activated {
 	color: #39FF14;
     border-bottom: 2px solid @border-color;

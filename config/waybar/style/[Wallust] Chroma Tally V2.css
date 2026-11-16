@@ -103,7 +103,6 @@ tooltip {
 #custom-nightlight,
 #custom-lock,
 #custom-hint,
-#custom-hypridle,
 #custom-menu,
 #custom-playerctl,
 #custom-power_vertical,
@@ -209,14 +208,12 @@ tooltip {
 }
 
 #keyboard-state,
-#custom-hypridle,
 #idle_inhibitor {
     color: @color5; /* Lighter */
     border-bottom: 2px;
 }
 
 /*-----Indicators----*/
-#custom-hypridle.notactive,
 #idle_inhibitor.activated {
     color: @color4; /* Slightly lighter */
     border-bottom: 2px;

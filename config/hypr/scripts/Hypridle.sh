@@ -1,24 +1,14 @@
 #!/usr/bin/env bash
 # /* ----  https://github.com/4ndr0666  ---- */  ##
-# This is for custom version of waybar idle_inhibitor which activates / deactivates hypridle instead
-
-PROCESS="hypridle"
-
-if [[ "$1" == "status" ]]; then
-    sleep 1
-    if pgrep -x "$PROCESS" >/dev/null; then
-        echo '{"text": "RUNNING", "class": "active", "tooltip": "idle_inhibitor NOT ACTIVE\nLeft Click: Activate\nRight Click: Lock Screen"}'
-    else
-        echo '{"text": "NOT RUNNING", "class": "notactive", "tooltip": "idle_inhibitor is ACTIVE\nLeft Click: Deactivate\nRight Click: Lock Screen"}'
-    fi
-elif [[ "$1" == "toggle" ]]; then
-    if pgrep -x "$PROCESS" >/dev/null; then
-        pkill "$PROCESS"
-    else
-        "$PROCESS" >/dev/null 2>&1 &
-        disown
-    fi
-else
-    echo "Usage: $0 {status|toggle}"
-    exit 1
-fi
+# Retained for existing user paths; the native Waybar module owns inhibition.
+# Never stop hypridle: its manual-lock and sleep handlers must remain available.
+case "${1-}" in
+    status)
+        printf '%s\n' '{"text":"RETIRED","class":"retired","tooltip":"Use the native Waybar idle button. hypridle is left running for manual locking."}' ;;
+    toggle)
+        printf '%s\n' 'Use the native Waybar idle button to pause/resume idle timeouts. This retired helper does not control daemons.' >&2
+        exit 2 ;;
+    -h|--help)
+        printf '%s\n' 'Hypridle.sh: retired daemon toggle.' 'Use Waybar idle_inhibitor (left click: pause/resume; right click: lock).' 'status reports retirement only; it does not report the native inhibition state.' ;;
+    *) printf '%s\n' 'Usage: Hypridle.sh {status|toggle|--help}' >&2; exit 2 ;;
+esac
