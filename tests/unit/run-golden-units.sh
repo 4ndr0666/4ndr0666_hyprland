@@ -66,6 +66,7 @@ TESTS=(
   tests/unit/test-session-actions-capture.sh
   tests/unit/test-session-actions-repair.sh
   tests/unit/test-exhaustive-hypr-capture.sh
+  tests/unit/test-personal-layout-routes.sh
   tests/unit/test-idle-session.sh
   tests/unit/test-idle-startup-update.sh
   tests/unit/test-waybar-native-idle.sh

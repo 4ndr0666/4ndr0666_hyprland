@@ -77,13 +77,13 @@ hl.bind(mainMod .. " + 9", hl.dsp.focus({ workspace = 9 }), { description = "foc
 hl.bind(mainMod .. " + 0", hl.dsp.focus({ workspace = 10 }), { description = "focus workspace 10" })
 
 -- J/K Global Window Cycling
--- Dynamically routes the shell command based on layout to bypass Lua API strict validation.
+-- Dispatch directly through the native Lua API for the active layout.
 local function cycle_window(direction)
     local layout = hl.get_config("general.layout")
     if layout == "master" then
         hl.dispatch(hl.dsp.layout(direction == "next" and "cyclenext" or "cycleprev"))
     else
-        hl.dispatch(hl.dsp.window.cycle_next({ prev = (direction ~= "next") }))
+        hl.dispatch(hl.dsp.window.cycle_next({ next = (direction == "next") }))
     end
 end
 
@@ -120,7 +120,7 @@ end
 hl.bind(mainMod .. " + ALT + L", toggle_layout, { description = "toggle master/dwindle layout" })
 hl.bind(mainMod .. " + SHIFT + I", hl.dsp.layout("removemaster"), { description = "remove master" })
 
--- Preserve the established layout-ratio control utilizing safe shell fallback.
+-- Preserve the established layout-ratio step through native layout messages.
 hl.bind(mainMod .. " + M", function()
     local layout = hl.get_config("general.layout")
     if layout == "master" then
