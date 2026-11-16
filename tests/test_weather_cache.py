@@ -92,7 +92,7 @@ class WeatherCache(unittest.TestCase):
         for markup in [False,True]:
             for code in [0,2,45,61,71,95,999]:
                 fc=forecast();fc['current']['weather_code']=code
-                with mock.patch.object(w,'TOOLTIP_MARKUP',markup),mock.patch.object(old,'TOOLTIP_MARKUP',markup):
+                with mock.patch.object(w,'TOOLTIP_MARKUP',markup),mock.patch.object(old,'TOOLTIP_MARKUP',markup),mock.patch.object(old,'UNITS','metric'):
                     self.assertEqual(w.build_output(w.Location(45,-75,'A & B'),fc,{'current':{'european_aqi':10}}),old.build_output(old.Location(45,-75,'A & B'),fc,{'current':{'european_aqi':10}}))
     def test_fixed_preference_parser_is_bounded_and_does_not_accept_links_or_controls(self):
         p=self.home/'Weather.json';self.assertIsNone(w.read_place_config(p))
