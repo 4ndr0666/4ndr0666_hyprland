@@ -1,0 +1,92 @@
+{
+  ".config/hypr/hyprland.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "da480e6f40432b6d11729eecc73021334179bfce481746972e80216b227971d0"
+  },
+  ".config/hypr/configs/Keybinds.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "a426e2446bbd4c4f33b7ddb5e8458de087354dc8198b5b6b4d3508b3d84e4487"
+  },
+  ".config/hypr/UserConfigs/UserKeybinds.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "2ac69bb0d71dd4b004e15324fd228a1c551d08a3642654e8d4e29855ac8c5080"
+  },
+  ".config/hypr/configs/SystemSettings.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "e911022e39bee71dae7f13b78c4d1923312fd6c7bea6fc4eca91496df3a93f19"
+  },
+  ".config/hypr/UserConfigs/UserSettings.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "d2234ab09b75914f8481203841b091a86f805cef803d13d850ebf13f18c17946"
+  },
+  ".config/hypr/configs/ENVariables.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "2cdfee400a9c8f35765a9881cc1b7c5507ee3dca5c53c9cfef0a47aa5bcb6af9"
+  },
+  ".config/hypr/UserConfigs/ENVariables.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "d8bd08c67ac62bfea5b982aa3ba6068c87e9c70be43b2271068c0bffbb9e61f4"
+  },
+  ".config/hypr/configs/Startup_Apps.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "1ad63020c2efe116352924fc4bcc076a07d308c34c5c139b59b6c70d62186df0"
+  },
+  ".config/hypr/UserConfigs/Startup_Apps.lua": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "56850caf924935925a6e65ac5a456db01f08887bbcf236a9597f06485f0401fa"
+  },
+  ".config/hypr/UserScripts/4ndr0init.sh": {
+    "kind": "file",
+    "mode": 493,
+    "sha256": "4ab713244d59b79fa3203a6129bc1064f6066969bd37c7ad1ed8e9bf2387b0a5"
+  },
+  ".config/hypr/scripts/LockScreen.sh": {
+    "kind": "file",
+    "mode": 493,
+    "sha256": "9d7b79ca709955ab915f3e1dae6db0f83b7d119dce4151973e4739cf1a7dd1fc"
+  },
+  ".config/hypr/scripts/Wlogout.sh": {
+    "kind": "file",
+    "mode": 493,
+    "sha256": "7a9a90c90a86f2e6b7e82cb995338d05ecc79901b2a8ef6dc45f5abcdae74917"
+  },
+  ".config/hypr/scripts/IdleSession.py": {
+    "kind": "file",
+    "mode": 484,
+    "sha256": "44807f698611bbab7f088fb27e97f3a2c0d81d7519c9fc4738d7b1020c279efd"
+  },
+  ".config/hypr/hypridle.conf": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "742355bb4db7a6ae58c81541c54131180048f7c6b29d1da632e68c973945243c"
+  },
+  ".config/wlogout/layout": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "a874fe0359dddb104d2b3941795927d8522ac1fc54a86b14dc151ec3013ce2a4"
+  },
+  ".config/wlogout/style.css": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "721eacd2016f4039c650d3eb931b8c5a0f4cdcb3102cc77699d580c667fecbca"
+  },
+  ".config/waybar/Modules": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "a551ead71974a0878e012e6f297c074dc148707c0c6b7ba74873a45f138f6110"
+  },
+  ".config/waybar/ModulesCustom": {
+    "kind": "file",
+    "mode": 420,
+    "sha256": "0ea09003fb225960017248a9a1c4a14dfa8a5c4041fcec28e3634ebf0471e558"
+  }
+}

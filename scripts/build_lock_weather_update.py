@@ -23,9 +23,9 @@ def metadata(ref):
 
 def build(ref,output):
     ref=subprocess.check_output(['git','-C',str(ROOT),'rev-parse',ref+'^{commit}'],text=True,timeout=30).strip()
-    config={'candidate':ref,'allow_package_install':False,'required_commands':['python3','bash','timeout','loginctl'],
+    config={'candidate':ref,'allow_package_install':False,'required_commands':['python3','bash','timeout','hyprctl','hyprlock'],
             'require_prompt_toolkit':False,'unchanged_status':'ALREADY_REPAIRED','next_session_command':None,
-            'scope':'LockScreen.sh only: request existing manual lock before bounded optional weather. No actual lock, weather request, reload, input, profile, startup, package or service action from updater.',
+            'scope':'LockScreen.sh only: start a detached current-compositor lock client before bounded optional weather. No actual lock, weather request, reload, input, profile, startup, package or service action from updater.',
             'description':'Repair reviewed manual-lock ordering and collect read-only lock/weather path evidence.',
             'help_epilog':'Common commands:\n  python3 update.py                  # guarded repair and read-only evidence\n  python3 update.py --plan           # check only\n  python3 update.py --rollback FILE  # restore printed helper journal'}
     data={'metadata':metadata(ref),'config':config}
