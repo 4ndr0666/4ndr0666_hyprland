@@ -9,7 +9,7 @@ get_current_city() {
     local city
     
     # First try: ipinfo.io
-    local location_data=$(curl --connect-timeout 3 --max-time 8 -fsS "https://ipinfo.io/json" 2>/dev/null)
+    local location_data=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://ipinfo.io/json" 2>/dev/null)
     if [ $? -eq 0 ] && [ -n "$location_data" ]; then
         city=$(echo "$location_data" | grep -o '\"city\"[[:space:]]*:[[:space:]]*\"[^\"]*\"' | cut -d'\"' -f4)
         if [ -n "$city" ]; then
@@ -19,14 +19,14 @@ get_current_city() {
     fi
     
     # Fallback: ipapi.co
-    city=$(curl --connect-timeout 3 --max-time 8 -fsS "https://ipapi.co/json" 2>/dev/null | grep -o '\"city\"[[:space:]]*:[[:space:]]*\"[^\"]*\"' | cut -d'\"' -f4)
+    city=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://ipapi.co/json" 2>/dev/null | grep -o '\"city\"[[:space:]]*:[[:space:]]*\"[^\"]*\"' | cut -d'\"' -f4)
     if [ -n "$city" ]; then
         echo "$city"
         return 0
     fi
     
     # Last resort: ipwho.is
-    city=$(curl --connect-timeout 3 --max-time 8 -fsS "https://ipwho.is/" 2>/dev/null | grep -o '\"city\"[[:space:]]*:[[:space:]]*\"[^\"]*\"' | cut -d'\"' -f4)
+    city=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://ipwho.is/" 2>/dev/null | grep -o '\"city\"[[:space:]]*:[[:space:]]*\"[^\"]*\"' | cut -d'\"' -f4)
     if [ -n "$city" ]; then
         echo "$city"
         return 0
@@ -136,7 +136,10 @@ cachedir="$HOME/.cache/rbn"
 cache_key="${city}_${1-}"
 # Sanitize cache key to avoid problematic characters in filename
 safe_key=$(printf '%s' "$cache_key" | tr -c '[:alnum:]_-' '_')
-cachefile=${0##*/}-$safe_key
+legacy_cachefile=${0##*/}-$safe_key
+request_hash=$(printf '%s\0%s\0%s' "$city" "${1-}" "$weather_units" | sha256sum)
+request_hash=${request_hash%% *}
+cachefile=${legacy_cachefile}-${request_hash}
 
 if [ ! -d "$cachedir" ]; then
     mkdir -p "$cachedir"
@@ -153,28 +156,35 @@ SAVEIFS=$IFS
 IFS=$'\n'
 
 file="$cachedir/$cachefile"
+legacy="$cachedir/$legacy_cachefile"
+if [[ ! -e "$file" && ! -L "$legacy" && -f "$legacy" && $(stat -c %u -- "$legacy") == "$UID" && $(stat -c %h -- "$legacy") == 1 ]]; then
+    mapfile -t legacy_weather < "$legacy"
+    if ((${#legacy_weather[@]} == 3)) && [[ "${legacy_weather[0]}" == "$city" && "${legacy_weather[2]}" =~ [-+0-9].*°${expected_unit} ]]; then
+        file="$legacy"
+    fi
+fi
 # Portable file mtime retrieval (GNU/BSD):
 # - GNU: stat -c %Y <file>
 # - BSD: stat -f %m <file>
 mtime=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file" 2>/dev/null || echo 0)
 now=$(date +%s)
 cacheage=$(( now - mtime ))
-if [ $cacheage -gt 1740 ] || [ ! -s "$cachedir/$cachefile" ] || ! tail -n 1 -- "$file" 2>/dev/null | grep -qE "[-+0-9].*°${expected_unit}"; then
+if [ $cacheage -gt 1740 ] || [ ! -s "$file" ] || ! tail -n 1 -- "$file" 2>/dev/null | grep -qE "[-+0-9].*°${expected_unit}"; then
     # Prefer structured format for reliable parsing (3 lines: location, condition, temperature)
-    mapfile -t sdata < <(curl --connect-timeout 3 --max-time 8 -fsS "https://wttr.in/${encoded_city}?format=%25l%0A%25C%0A%25t&lang=en&${wttr_units}" 2>/dev/null || true)
+    mapfile -t sdata < <(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://wttr.in/${encoded_city}?format=%25l%0A%25C%0A%25t&lang=en&${wttr_units}" 2>/dev/null || true)
     if [ ${#sdata[@]} -ge 3 ]; then
         write_cache "$cachedir/$cachefile" "${sdata[0]}" "${sdata[1]}" "${sdata[2]}"
     else
         # Try fetching each field separately if combined format is flaky
-        loc=$(curl --connect-timeout 3 --max-time 8 -fsS "https://wttr.in/${encoded_city}?format=%25l&lang=en&${wttr_units}" 2>/dev/null || true)
-        cond_only=$(curl --connect-timeout 3 --max-time 8 -fsS "https://wttr.in/${encoded_city}?format=%25C&lang=en&${wttr_units}" 2>/dev/null || true)
-        temp_only=$(curl --connect-timeout 3 --max-time 8 -fsS "https://wttr.in/${encoded_city}?format=%25t&${wttr_units}" 2>/dev/null || true)
+        loc=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://wttr.in/${encoded_city}?format=%25l&lang=en&${wttr_units}" 2>/dev/null || true)
+        cond_only=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://wttr.in/${encoded_city}?format=%25C&lang=en&${wttr_units}" 2>/dev/null || true)
+        temp_only=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://wttr.in/${encoded_city}?format=%25t&${wttr_units}" 2>/dev/null || true)
         if [ -n "$loc" ] && [ -n "$cond_only" ] && [ -n "$temp_only" ]; then
             write_cache "$cachedir/$cachefile" "$loc" "$cond_only" "$temp_only"
         else
         # Fallback: try ASCII output and extract best-effort fields
         url="https://en.wttr.in/${encoded_city}?1&${wttr_units}"
-        mapfile -t data < <(curl --connect-timeout 3 --max-time 8 -fsS "$url" 2>/dev/null || true)
+        mapfile -t data < <(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "$url" 2>/dev/null || true)
         if [ ${#data[@]} -ge 3 ] && ! echo "${data[0]}" | grep -qi 'not found\|unknown location'; then
             loc=$(echo "${data[0]}" | sed -E 's/^.*: *//')
             # Attempt to pull condition and temperature hints from nearby lines
@@ -190,20 +200,21 @@ if [ $cacheage -gt 1740 ] || [ ! -s "$cachedir/$cachefile" ] || ! tail -n 1 -- "
 fi
 
 # Read cache robustly (line-wise)
+[[ ! -f "$cachedir/$cachefile" ]] || file="$cachedir/$cachefile"
 weather=()
-[[ ! -f "$cachedir/$cachefile" ]] || mapfile -t weather < "$cachedir/$cachefile"
+[[ ! -f "$file" ]] || mapfile -t weather < "$file"
 
 # If cache is still empty or invalid, emit a single error JSON and exit to avoid double-prints
 if [ ${#weather[@]} -lt 3 ] || ! echo "${weather[2]}" | grep -qE "[-+0-9].*°${expected_unit}"; then
     # Last-chance: try live structured fetch and populate cache and runtime weather
-    mapfile -t sdata < <(curl --connect-timeout 3 --max-time 8 -fsS "https://wttr.in/${encoded_city}?format=%25l%0A%25C%0A%25t&lang=en&${wttr_units}" 2>/dev/null || true)
+    mapfile -t sdata < <(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://wttr.in/${encoded_city}?format=%25l%0A%25C%0A%25t&lang=en&${wttr_units}" 2>/dev/null || true)
     if [ ${#sdata[@]} -ge 3 ]; then
         weather=("${sdata[@]}")
         write_cache "$cachedir/$cachefile" "${sdata[0]}" "${sdata[1]}" "${sdata[2]}"
     else
-        loc=$(curl --connect-timeout 3 --max-time 8 -fsS "https://wttr.in/${encoded_city}?format=%25l&lang=en&${wttr_units}" 2>/dev/null || true)
-        cond_only=$(curl --connect-timeout 3 --max-time 8 -fsS "https://wttr.in/${encoded_city}?format=%25C&lang=en&${wttr_units}" 2>/dev/null || true)
-        temp_only=$(curl --connect-timeout 3 --max-time 8 -fsS "https://wttr.in/${encoded_city}?format=%25t&${wttr_units}" 2>/dev/null || true)
+        loc=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://wttr.in/${encoded_city}?format=%25l&lang=en&${wttr_units}" 2>/dev/null || true)
+        cond_only=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://wttr.in/${encoded_city}?format=%25C&lang=en&${wttr_units}" 2>/dev/null || true)
+        temp_only=$(curl --connect-timeout 3 --max-time 8 --max-filesize 1048576 -fsS "https://wttr.in/${encoded_city}?format=%25t&${wttr_units}" 2>/dev/null || true)
         if [ -n "$loc" ] && [ -n "$cond_only" ] && [ -n "$temp_only" ]; then
             weather=("$loc" "$cond_only" "$temp_only")
             write_cache "$cachedir/$cachefile" "$loc" "$cond_only" "$temp_only"

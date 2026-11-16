@@ -103,8 +103,15 @@ class WeatherCache(unittest.TestCase):
         p.unlink();p.symlink_to(self.api)
         with self.assertRaises(OSError):w.read_place_config(p)
     def test_full_place_query_uses_existing_osm_fallback_when_name_search_has_no_result(self):
-        def response(data):return mock.Mock(json=lambda:data,raise_for_status=lambda:None)
+        def response(data):return mock.Mock(iter_content=lambda **kw:iter([json.dumps(data).encode()]),close=lambda:None,raise_for_status=lambda:None)
         with mock.patch.object(w.SESSION,'get',side_effect=[response({'results':[]}),response([{'lat':'45','lon':'-75'}])]) as provider:
             self.assertEqual(w.get_coords_from_place_name('Fixed City, Region, Country'),(45.,-75.));self.assertEqual(provider.call_args.kwargs['params']['q'],'Fixed City, Region, Country')
+    def test_provider_response_size_and_failure_close_owned_response(self):
+        response=mock.Mock(iter_content=lambda **kw:iter([b'x'*2097153]),raise_for_status=lambda:None)
+        with self.assertRaises(ValueError):w.response_json(response)
+        response.close.assert_called_once()
+        response=mock.Mock(raise_for_status=mock.Mock(side_effect=RuntimeError('provider error')))
+        with self.assertRaises(RuntimeError):w.response_json(response)
+        response.close.assert_called_once()
 
 if __name__=='__main__':unittest.main(verbosity=2)

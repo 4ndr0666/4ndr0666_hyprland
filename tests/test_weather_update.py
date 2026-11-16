@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import runpy
 from pathlib import Path
 import sys
 import tempfile
@@ -52,6 +53,8 @@ class Reply:
  def __init__(self,data):self.data=data
  def raise_for_status(self):pass
  def json(self):return self.data
+ def iter_content(self,**kw):return iter([json.dumps(self.data).encode()])
+ def close(self):pass
 class Session:
  def __init__(self):self.headers={}
  def get(self,url,**kw):
@@ -92,5 +95,12 @@ class Session:
         self.preference.unlink();target=self.home/'private';target.write_text('secret');self.preference.symlink_to(target);code,out,err=self.invoke();self.assertEqual(code,1);self.assertTrue(self.preference.is_symlink());self.assertEqual(target.read_text(),'secret')
     def test_unavailable_preview_is_incomplete_not_a_false_success_or_rollback(self):
         self.env['FAIL_FORECAST']='1';code,out,err=self.invoke();self.assertEqual(code,3,out+err);r,_,_=self.report(out);self.assertEqual(r['installation']['status'],'INSTALLED_ACCEPTANCE_PENDING');self.assertEqual(r['preview']['exit'],0);self.assertEqual(self.preference.exists(),True)
+    def test_process_context_exports_only_owned_idle_session_fields_and_config_paths(self):
+        api=runpy.run_path(str(self.artifact),run_name='trusted_observer_test');proc=self.home/'proc';proc.mkdir();child=proc/'123';child.mkdir();parent=proc/'222';parent.mkdir();(parent/'comm').write_text('Hyprland')
+        fields=['0']*20;fields[0]='S';fields[1]='222';fields[2]='333';fields[3]='444';fields[19]='555'
+        (child/'stat').write_text('123 (hypridle) '+' '.join(fields));(child/'comm').write_text('hypridle')
+        (child/'environ').write_bytes(b'PASSWORD=never-export\0HYPRLAND_INSTANCE_SIGNATURE=instance123\0WAYLAND_DISPLAY=wayland-1\0')
+        (child/'cmdline').write_bytes(b'hypridle\0-c\0/home/user/idle.conf\0--unknown\0never-export\0')
+        context=api['owned_hypridle_context'](proc);self.assertTrue(context['scan_complete']);self.assertEqual(len(context['matches']),1);self.assertNotIn('never-export',json.dumps(context));self.assertEqual(context['matches'][0]['parent_comm'],'Hyprland');self.assertEqual(context['matches'][0]['config_arguments'],['/home/user/idle.conf'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

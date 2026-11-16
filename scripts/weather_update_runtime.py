@@ -54,10 +54,19 @@ def owned_hypridle_context(proc=Path('/proc')):
             for field in raw.split(b'\0'):
                 key,sep,value=field.partition(b'=');key=key.decode(errors='replace')
                 if sep and key in allowed:environment[key]=value.decode(errors='replace')
+            with (path/'cmdline').open('rb') as stream:arguments=stream.read(32768).split(b'\0')
+            config_arguments=[]
+            for i,arg in enumerate(arguments):
+                if arg in [b'-c',b'--config'] and i+1<len(arguments):config_arguments.append(arguments[i+1].decode(errors='replace'))
+                elif arg.startswith(b'--config='):config_arguments.append(arg.partition(b'=')[2].decode(errors='replace'))
+            parent=proc/before[1]
+            try:parent_comm=(parent/'comm').read_text().strip() if parent.stat().st_uid==os.getuid() else None
+            except OSError:parent_comm=None
             after=(path/'stat').read_text().rsplit(')',1)[1].split()
             if before[19]!=after[19]:continue
             matches.append({'pid':int(path.name),'parent_pid':int(before[1]),'process_group':int(before[2]),
-                            'session_id':int(before[3]),'start_ticks':int(before[19]),'session_environment':environment})
+                            'session_id':int(before[3]),'start_ticks':int(before[19]),'session_environment':environment,
+                            'parent_comm':parent_comm,'config_arguments':config_arguments})
         except (OSError,ValueError,IndexError):continue
     return {'matches':matches,'scan_complete':True,'policy':'Exact owned hypridle processes; three session fields only. No process is started or stopped.'}
 

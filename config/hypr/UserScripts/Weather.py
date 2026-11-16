@@ -267,6 +267,21 @@ def coerce_number(value: Any) -> Union[int, float, None]:
     return None
 
 
+def response_json(response: Any) -> Any:
+    try:
+        response.raise_for_status()
+        chunks = []
+        size = 0
+        for chunk in response.iter_content(chunk_size=16384):
+            size += len(chunk)
+            if size > 2097152:
+                raise ValueError('Weather provider response exceeds2MiB')
+            chunks.append(chunk)
+        return json.loads(b''.join(chunks))
+    finally:
+        response.close()
+
+
 def read_cache_data() -> Optional[Dict[str, Any]]:
     """Read a bounded owner file; never follow a replaced cache link."""
     try:
@@ -313,6 +328,8 @@ def read_api_cache(allow_stale: bool = False) -> Optional[Dict[str, Any]]:
 
 
 def atomic_cache_write(path: Path, raw: bytes) -> None:
+    if len(raw) > 2097152:
+        raise ValueError('Weather cache exceeds2MiB')
     ensure_cache_dir()
     before = path.lstat() if path.exists() or path.is_symlink() else None
     if before is not None and (not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid() or before.st_nlink != 1):
@@ -402,9 +419,8 @@ def get_coords_from_cache(allow_stale: bool = False) -> Optional[Tuple[float, fl
 
 def get_coords_from_ipwho() -> Optional[Tuple[float, float]]:
     try:
-        resp = SESSION.get("https://ipwho.is/", timeout=TIMEOUT)
-        resp.raise_for_status()
-        data = resp.json()
+        resp = SESSION.get("https://ipwho.is/", timeout=TIMEOUT, stream=True)
+        data = response_json(resp)
         if data.get("success"):
             lat = data.get("latitude")
             lon = data.get("longitude")
@@ -418,9 +434,8 @@ def get_coords_from_ipwho() -> Optional[Tuple[float, float]]:
 
 def get_coords_from_ipapi() -> Optional[Tuple[float, float]]:
     try:
-        resp = SESSION.get("https://ipapi.co/json", timeout=TIMEOUT)
-        resp.raise_for_status()
-        data = resp.json()
+        resp = SESSION.get("https://ipapi.co/json", timeout=TIMEOUT, stream=True)
+        data = response_json(resp)
         lat = data.get("latitude")
         lon = data.get("longitude")
         lat, lon = coerce_float(lat), coerce_float(lon)
@@ -433,9 +448,8 @@ def get_coords_from_ipapi() -> Optional[Tuple[float, float]]:
 
 def get_coords_from_ipinfo() -> Optional[Tuple[float, float]]:
     try:
-        resp = SESSION.get("https://ipinfo.io/json", timeout=TIMEOUT)
-        resp.raise_for_status()
-        data = resp.json()
+        resp = SESSION.get("https://ipinfo.io/json", timeout=TIMEOUT, stream=True)
+        data = response_json(resp)
         loc = data.get("loc")
         if loc and "," in loc:
             lat_s, lon_s = loc.split(",", 1)
@@ -460,9 +474,8 @@ def get_coords_from_place_name(name: str) -> Optional[Tuple[float, float]]:
             "language": os.getenv("WEATHER_LANG", "en"),
             "format": "json",
         }
-        resp = SESSION.get(base, params=params, timeout=TIMEOUT)
-        resp.raise_for_status()
-        data = ensure_dict(resp.json())
+        resp = SESSION.get(base, params=params, timeout=TIMEOUT, stream=True)
+        data = ensure_dict(response_json(resp))
         results = ensure_list(data.get("results"))
         if results:
             p = ensure_dict(results[0])
@@ -476,9 +489,8 @@ def get_coords_from_place_name(name: str) -> Optional[Tuple[float, float]]:
     # name search. Preserve the exact user query with the existing OSM provider.
     try:
         resp = SESSION.get('https://nominatim.openstreetmap.org/search',
-                           params={'q': name, 'format': 'jsonv2', 'limit': 1}, timeout=TIMEOUT)
-        resp.raise_for_status()
-        results = ensure_list(resp.json())
+                           params={'q': name, 'format': 'jsonv2', 'limit': 1}, timeout=TIMEOUT, stream=True)
+        results = ensure_list(response_json(resp))
         if results:
             item = ensure_dict(results[0])
             lat, lon = coerce_float(item.get('lat')), coerce_float(item.get('lon'))
@@ -554,9 +566,8 @@ def fetch_open_meteo(lat: float, lon: float) -> Dict[str, Any]:
         "timezone": "auto",
     }
     params.update(units_params(UNITS))
-    resp = SESSION.get(base, params=params, timeout=TIMEOUT)
-    resp.raise_for_status()
-    return resp.json()
+    resp = SESSION.get(base, params=params, timeout=TIMEOUT, stream=True)
+    return response_json(resp)
 
 
 def fetch_aqi(lat: float, lon: float) -> Optional[Dict[str, Any]]:
@@ -568,9 +579,8 @@ def fetch_aqi(lat: float, lon: float) -> Optional[Dict[str, Any]]:
             "current": "european_aqi",
             "timezone": "auto",
         }
-        resp = SESSION.get(base, params=params, timeout=TIMEOUT)
-        resp.raise_for_status()
-        return resp.json()
+        resp = SESSION.get(base, params=params, timeout=TIMEOUT, stream=True)
+        return response_json(resp)
     except Exception as e:
         print(f"AQI fetch failed: {e}", file=sys.stderr)
         return None
@@ -608,9 +618,8 @@ def extract_place_parts_open_meteo(p: JSONDict) -> List[str]:
 
 def reverse_geocode(base: str, params: Dict[str, Union[str, float]], headers: Optional[Dict[str, str]] = None) -> Optional[str]:
     try:
-        resp = SESSION.get(base, params=params, headers=headers, timeout=TIMEOUT)
-        resp.raise_for_status()
-        data = resp.json()
+        resp = SESSION.get(base, params=params, headers=headers, timeout=TIMEOUT, stream=True)
+        data = response_json(resp)
         data_dict = ensure_dict(data)
         parts = extract_place_parts_nominatim(data_dict)
         if parts:
@@ -629,9 +638,8 @@ def reverse_geocode_open_meteo(lat: float, lon: float, lang: str) -> Optional[st
             "language": lang,
             "format": "json",
         }
-        resp = SESSION.get(base, params=params, timeout=TIMEOUT)
-        resp.raise_for_status()
-        data = resp.json()
+        resp = SESSION.get(base, params=params, timeout=TIMEOUT, stream=True)
+        data = response_json(resp)
         data_dict = ensure_dict(data)
         results = ensure_list(data_dict.get("results"))
         if results:

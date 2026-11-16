@@ -1,5 +1,6 @@
 """Actual shell entrypoints and real GNU timeout; network providers are fixtures."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -99,7 +100,7 @@ else:sys.exit(8)
         for raw in ['{broken','{"place":false}','{"place":"bad\\nplace"}']:
             self.config.write_text(raw);code,out,err=self.run_script('Weather.sh');self.assertEqual(code,1);self.assertEqual(json.loads(out)['alt'],'Unavailable');self.assertFalse((self.home/'urls').exists())
     def test_linked_weather_cache_is_preserved(self):
-        self.native_bash();folder=self.home/'.cache/rbn';folder.mkdir(parents=True);private=self.home/'private';private.write_text('private data');(folder/'Weather.sh-Test_City_').symlink_to(private)
+        self.native_bash();folder=self.home/'.cache/rbn';folder.mkdir(parents=True);private=self.home/'private';private.write_text('private data');pin=hashlib.sha256(b'Test City\0\0metric').hexdigest();(folder/('Weather.sh-Test_City_-'+pin)).symlink_to(private)
         code,out,err=self.run_script('Weather.sh',WEATHER_CITY='Test City');self.assertEqual(code,1);self.assertEqual(private.read_text(),'private data');self.assertFalse((self.home/'urls').exists())
     def test_atomic_bash_cache_failure_keeps_prior_complete_weather(self):
         self.native_bash();cache=self.home/'.cache/rbn/Weather.sh-Test_City_';cache.parent.mkdir(parents=True);cache.write_text('Test City\nSunny\n+11°C\n');os.utime(cache,(1,1))
@@ -107,7 +108,7 @@ else:sys.exit(8)
         code,out,err=self.run_script('Weather.sh',WEATHER_CITY='Test City');self.assertEqual(code,0,err);self.assertIn('11°C',json.loads(out)['text']);self.assertEqual(cache.read_text(),'Test City\nSunny\n+11°C\n');self.assertEqual(list(cache.parent.iterdir()),[cache])
     def isolate_path(self,extra=()):
         folder=self.home/'isolated-bin';folder.mkdir()
-        for name in ['bash','dirname','mktemp','cat','rm','rmdir','awk','tr','sed','stat','date','tail','grep','mv','head',*extra]:
+        for name in ['bash','dirname','mktemp','cat','rm','rmdir','awk','tr','sed','stat','date','tail','grep','mv','head','sha256sum',*extra]:
             target=shutil.which(name);self.assertIsNotNone(target);(folder/name).symlink_to(target)
         for name in ['timeout','curl']:
             (folder/name).symlink_to(self.bin/name)
@@ -118,5 +119,9 @@ else:sys.exit(8)
         self.native_bash();self.isolate_path();code,out,err=self.run_script('Weather.sh',WEATHER_CITY='City/Region & Country');self.assertEqual(code,0,err);self.assertIn('21°C',json.loads(out)['text']);self.assertIn('City%2FRegion%20%26%20Country',(self.home/'urls').read_text())
     def test_fixed_preferences_without_python_use_real_jq_decoder(self):
         self.native_bash();self.config.write_text(json.dumps({'place':' Fixed City, Region '}));self.isolate_path(['jq']);code,out,err=self.run_script('Weather.sh');self.assertEqual(code,0,err);self.assertIn('Fixed%20City%2C%20Region',(self.home/'urls').read_text())
+    def test_sanitized_name_collisions_do_not_reuse_another_city(self):
+        self.native_bash()
+        code,out,err=self.run_script('Weather.sh',WEATHER_CITY='City/Region',PROVIDER_PLACE='First');self.assertEqual(code,0,err)
+        code,out,err=self.run_script('Weather.sh',WEATHER_CITY='City?Region',PROVIDER_PLACE='Second');self.assertEqual(code,0,err);self.assertEqual(json.loads(out)['alt'],'Second');self.assertEqual(len((self.home/'urls').read_text().splitlines()),2)
 
 if __name__=='__main__':unittest.main(verbosity=2)
