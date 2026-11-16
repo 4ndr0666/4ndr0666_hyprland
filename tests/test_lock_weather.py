@@ -71,7 +71,16 @@ exit "${FAIL_WEATHER:-0}"
             while not marker.exists() and time.monotonic()<deadline:time.sleep(.01)
             self.assertTrue(marker.exists());pid=int(marker.read_text());child.terminate();child.communicate(timeout=3);self.assertEqual(child.returncode,143)
             statfile=Path('/proc')/str(pid)/'stat'
-            self.assertTrue(not statfile.exists() or statfile.read_text().rsplit(')',1)[1].split()[0]=='Z','weather descendant still running')
+            # The direct timeout child may exit before a signaled descendant is
+            # scheduled to complete termination. Assert bounded disappearance,
+            # not one immediately sampled /proc state.
+            deadline=time.monotonic()+1
+            while statfile.exists() and time.monotonic()<deadline:
+                try:
+                    if statfile.read_text().rsplit(')',1)[1].split()[0]=='Z':break
+                except FileNotFoundError:break
+                time.sleep(.01)
+            self.assertTrue(not statfile.exists() or statfile.read_text().rsplit(')',1)[1].split()[0]=='Z','weather descendant still running after cleanup deadline')
         finally:
             if child.poll() is None:os.killpg(child.pid,signal.SIGKILL);child.communicate()
 

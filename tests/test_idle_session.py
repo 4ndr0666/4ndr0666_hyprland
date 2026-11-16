@@ -32,10 +32,11 @@ class IdleSession(unittest.TestCase):
         code='''#!/usr/bin/python3
 import ctypes,json,os,sys,time
 from pathlib import Path
-ctypes.CDLL(None).prctl(15,b'hypridle',0,0,0)
 p=Path(os.environ['HOME'])/'spawn-calls'
 with p.open('a') as f:f.write(json.dumps({'pid':os.getpid(),'args':sys.argv[1:]})+'\\n')
 if os.environ.get('EARLY_EXIT'):sys.exit(7)
+ctypes.CDLL(None).prctl(15,b'hypridle',0,0,0)
+(Path(os.environ['HOME'])/('ready-'+str(os.getpid()))).touch()
 time.sleep(40)
 '''
         p=self.bin/'hypridle';p.write_text(code);p.chmod(0o755)
@@ -76,8 +77,8 @@ if pid!='0':print('ControlGroup='+Path('/proc',pid,'cgroup').read_text().strip()
     def spawn(self,**env):
         count=len(self.spawn_rows());child=subprocess.Popen([str(self.bin/'hypridle')],env={**self.env,**env},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);self.children.append(child)
         deadline=time.monotonic()+2
-        while len(self.spawn_rows())<=count and time.monotonic()<deadline:time.sleep(.01)
-        self.assertGreater(len(self.spawn_rows()),count);return child
+        while (len(self.spawn_rows())<=count or not (self.home/('ready-'+str(child.pid))).exists()) and time.monotonic()<deadline:time.sleep(.01)
+        self.assertGreater(len(self.spawn_rows()),count);self.assertTrue((self.home/('ready-'+str(child.pid))).exists());return child
     def invoke(self,action='start',**env):
         p=subprocess.run([sys.executable,'-B',str(self.script),action],env={**self.env,**env},capture_output=True,text=True,timeout=10)
         return p,json.loads(p.stdout)
