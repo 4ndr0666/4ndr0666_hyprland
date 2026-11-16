@@ -1,0 +1,9 @@
+{
+  ".config/hypr/hyprland.lua": "da480e6f40432b6d11729eecc73021334179bfce481746972e80216b227971d0",
+  ".config/hypr/hypridle.conf": "742355bb4db7a6ae58c81541c54131180048f7c6b29d1da632e68c973945243c",
+  ".config/hypr/scripts/Hypridle.sh": "279b3fc5225e1c45ae6fa0df0b5707a7652731f74b3bc6bd13b92cd40039c3f6",
+  ".config/hypr/configs/Startup_Apps.lua": "ffa59f4376a3ff523fb485a3cf738976576d0edf45a563a379aa2e51222fd3f0",
+  ".config/hypr/UserConfigs/Startup_Apps.lua": "56850caf924935925a6e65ac5a456db01f08887bbcf236a9597f06485f0401fa",
+  ".config/hypr/UserScripts/4ndr0init.sh": "4720b7baa7140a606fa0e3ca7262c7d76afec5002afbfded408d1d003cd078f3",
+  ".config/waybar/ModulesCustom": "ea00c4ddabd5d5b89d40ac60de774afee4be6951f95800256078c94b999513d2"
+}

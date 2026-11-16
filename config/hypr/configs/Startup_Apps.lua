@@ -22,7 +22,8 @@ hl.on("hyprland.start", function ()
     -- Launch NM applets only for an already active NM backend. The Pi keeps
     -- networkd/wpa_supplicant; no applet may activate a competing owner.
     hl.exec_cmd("python3 " .. shell_quote(UserScripts .. "/NetworkBackend.py") .. " applets")
-    hl.exec_cmd("hypridle")
+    -- Respect an existing user-service owner; otherwise start once per compositor.
+    hl.exec_cmd("python3 " .. shell_quote(scriptsDir .. "/IdleSession.py") .. " start")
 
     -- Clipboard manager
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
