@@ -42,6 +42,14 @@ class Migration(unittest.TestCase):
     def test_malformed_truncated_oversized_and_deep_documents_refused(self):
         for text in ['{/* unfinished','{"a":1,,}','{"a":"bad\nstring"}','['*66+'0'+']'*66,' '*262145]:
             with self.subTest(prefix=text[:20]),self.assertRaises(ValueError):Jsonc(text)
+    def test_exact_native_terminal_root_comma_is_preserved_without_accepting_extra_content(self):
+        raw=(ROOT/'tests/fixtures/personal-paths/idle-origin-desktop/native-summitsplit.jsonc').read_bytes()
+        with self.assertRaisesRegex(ValueError,'Trailing JSONC data'):Jsonc(raw.decode(),allow_duplicate_unrelated=True)
+        parsed=Jsonc(raw.decode(),allow_duplicate_unrelated=True,allow_terminal_root_comma=True)
+        self.assertEqual(len(parsed.root['value']),2);self.assertEqual(parsed.compatibility,['unchanged-terminal-root-comma'])
+        self.assertEqual(migrate_waybar(raw,self.legacy),(raw,[]))
+        for text in ['[], {}','[],,','[] , true','42,']:
+            with self.subTest(text=text),self.assertRaises(ValueError):Jsonc(text,allow_terminal_root_comma=True)
     def test_all_canonical_layouts_use_native_provider_and_native_css_is_retained(self):
         for path in [ROOT/'config/waybar/config',*(ROOT/'config/waybar/configs').iterdir()]:
             if path.is_file():

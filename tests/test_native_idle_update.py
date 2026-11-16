@@ -86,6 +86,15 @@ class Receiving(unittest.TestCase):
     def test_plan_changes_no_config_and_later_edits_block_rollback(self):
         code,j,err=self.invoke('--plan');self.assertEqual(code,0,err);self.assertEqual(j['status'],'PLAN_READY');self.assertEqual(self.inventory(),self.before)
         code,j,err=self.invoke();self.assertEqual(code,0,err);path=self.waybar/'Modules';path.write_bytes(path.read_bytes()+b'\n// later personal edit\n');before=self.inventory();code,j,err=self.invoke('--rollback',str(Path(j['transaction'])/'journal.json'));self.assertEqual(code,1);self.assertEqual(self.inventory(),before)
+    def test_observed_native_two_bar_profile_remains_byte_identical_during_full_install(self):
+        raw=(ROOT/'tests/fixtures/personal-paths/idle-origin-desktop/native-summitsplit.jsonc').read_bytes();path=self.waybar/'configs/[TOP & BOT] SummitSplit';path.write_bytes(raw)
+        code,j,err=self.invoke();self.assertEqual(code,0,err);self.assertEqual(path.read_bytes(),raw)
+        report=self.report(j);compat=report['active_graph']['unchanged_compatibility_syntax'];self.assertEqual(compat[str(path)],['unchanged-terminal-root-comma']);self.assertTrue(report['protected_preserved'])
+    def test_refusal_collects_multiple_bounded_layout_failures_before_any_config_change(self):
+        a=self.waybar/'configs/[TOP & BOT] SummitSplit';b=self.waybar/'configs/[BOT] Simple'
+        a.write_text('{"broken-one":');b.write_text('{"broken-two":');before=self.inventory()
+        code,j,err=self.invoke();self.assertEqual(code,1);self.assertEqual(before,self.inventory());report=self.report(j)
+        errors={row['path']:row['error'] for row in report['preflight_errors']};self.assertIn(str(a),errors);self.assertIn(str(b),errors)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

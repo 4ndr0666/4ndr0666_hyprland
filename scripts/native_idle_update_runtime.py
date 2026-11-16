@@ -16,8 +16,9 @@ def idle_source(path):
 def select_native_idle(data,config,home):
     selected=select_idle_startup(data['metadata'],config,home);payload=json.loads(base64.b64decode(selected['payload']));home=home.resolve(strict=True)
     root=home/'.config/waybar';parents(home,root/'Modules')
-    anchors=selected['anchors'];seen={};capture={};changes={};edges={};total=0;native=0
+    anchors=selected['anchors'];seen={};capture={};changes={};edges={};errors=[];total=0;native=0
     data['_capture']=capture;data['_changes']=changes;data['_anchors']=anchors
+    data['_preflight_errors']=errors
     def visit(candidate,stack=()):
         nonlocal total,native
         if len(seen)>=256:raise ValueError('Waybar graph exceeds256 files')
@@ -34,9 +35,9 @@ def select_native_idle(data,config,home):
         if total>4*1024*1024:raise ValueError('Waybar graph exceeds4MiB')
         name=str(path.relative_to(home))
         capture[name]=raw
-        parsed=Jsonc(raw.decode(),allow_duplicate_unrelated=True);seen[path]=parsed;edges[path]=[]
+        parsed=Jsonc(raw.decode(),allow_duplicate_unrelated=True,allow_terminal_root_comma=True);seen[path]=parsed;edges[path]=[]
         after,kinds=migrate_waybar(raw,data['metadata']['legacy_idle'])
-        seen[path]=Jsonc(after.decode(),allow_duplicate_unrelated=True)
+        seen[path]=Jsonc(after.decode(),allow_duplicate_unrelated=True,allow_terminal_root_comma=True)
         if after!=raw:
             payload[name]=dict(data=base64.b64encode(after).decode(),sha256=digest(after),before=before,mode=before['mode']);changes[name]=kinds
         else:anchors[name]=before
@@ -59,7 +60,10 @@ def select_native_idle(data,config,home):
     if not (root/'Modules').exists():raise ValueError('Native Waybar Modules file missing; preserved')
     for name in data['metadata']['waybar_candidates']:
         target=root/name
-        if target.exists() or target.is_symlink():visit(target)
+        if target.exists() or target.is_symlink():
+            try:visit(target)
+            except (OSError,ValueError,UnicodeError) as error:errors.append({'path':str(target),'error':str(error)})
+    if errors:raise ValueError('Waybar preflight issues: '+json.dumps(errors))
     if not native:raise ValueError('No native idle module found; no files applied')
     active=next((root/name for name in ['config','config.jsonc'] if (root/name).exists()),None)
     if active is None:raise ValueError('Default Waybar configuration is absent; preserved for review')
@@ -80,7 +84,8 @@ def select_native_idle(data,config,home):
         target=home/'.config/hypr'/name;parents(home,target);anchors[str(target.relative_to(home))]=identity(target)
     raw=json.dumps(payload,sort_keys=True,separators=(',',':')).encode()
     data['_active_graph']={'config':str(active),'files':[str(p) for p in sorted(closure)],'native_definitions':sorted(definitions),'native_references':references,
-                           'unrelated_original_duplicate_fields':{str(path):parsed.duplicates for path,parsed in seen.items() if parsed.duplicates}}
+                           'unrelated_original_duplicate_fields':{str(path):parsed.duplicates for path,parsed in seen.items() if parsed.duplicates},
+                           'unchanged_compatibility_syntax':{str(path):parsed.compatibility for path,parsed in seen.items() if parsed.compatibility}}
     return {**selected,'anchors':anchors,'payload':base64.b64encode(raw).decode(),'payload_sha256':digest(raw)}
 
 
@@ -97,7 +102,7 @@ def native_idle_main(data):
         except (OSError,ValueError):pass  # The selector must still reject unsafe inputs before any write.
     output,errors=io.StringIO(),io.StringIO()
     with contextlib.redirect_stdout(output),contextlib.redirect_stderr(errors):code=main(data['config'],select)
-    report=dict(candidate=data['metadata']['candidate'],installation=json.loads(output.getvalue()) if output.getvalue().strip() else {'status':'PRECHECK_STOPPED'},diagnostic=errors.getvalue(),scope=data['config']['scope'],waybar_changes=data.get('_changes',{}),active_graph=data.get('_active_graph'),certification='NOT_CERTIFIED')
+    report=dict(candidate=data['metadata']['candidate'],installation=json.loads(output.getvalue()) if output.getvalue().strip() else {'status':'PRECHECK_STOPPED'},diagnostic=errors.getvalue(),scope=data['config']['scope'],waybar_changes=data.get('_changes',{}),active_graph=data.get('_active_graph'),preflight_errors=data.get('_preflight_errors',[]),certification='NOT_CERTIFIED')
     for name,raw in data.get('_capture',{}).items():
         if code!=0 or name in report['waybar_changes']:blobs['before/'+name]=raw
     if code==0:

@@ -6,7 +6,7 @@ TOKEN=re.compile(r'\s+|//[^\n]*|/\*.*?\*/|"(?:[^"\\]|\\.)*"|[{}\[\]:,]|-?(?:0|[1
 
 
 class Jsonc:
-    def __init__(self,text,allow_duplicate_unrelated=False):
+    def __init__(self,text,allow_duplicate_unrelated=False,allow_terminal_root_comma=False):
         if len(text.encode())>262144:raise ValueError('JSONC exceeds256KiB')
         self.text=text;self.tokens=[];self.nodes=[];self.duplicates=[];self.allow_duplicate_unrelated=allow_duplicate_unrelated;pos=1 if text.startswith('\ufeff') else 0
         while pos<len(text):
@@ -15,7 +15,9 @@ class Jsonc:
             token=match.group();pos=match.end()
             if token.isspace() or token.startswith(('//','/*')):continue
             self.tokens.append((token,match.start(),match.end()))
-        self.index=0;self.root=self.value((),0)
+        self.index=0;self.root=self.value((),0);self.compatibility=[]
+        if allow_terminal_root_comma and isinstance(self.root['value'],(dict,list)) and [t[0] for t in self.tokens[self.index:]]==[',']:
+            self.index+=1;self.compatibility.append('unchanged-terminal-root-comma')
         if self.index!=len(self.tokens):raise ValueError('Trailing JSONC data')
     def peek(self):return self.tokens[self.index][0] if self.index<len(self.tokens) else None
     def take(self,expected=None):
@@ -49,7 +51,7 @@ class Jsonc:
 
 
 def migrate_waybar(raw,legacy):
-    text=raw.decode('utf-8');parsed=Jsonc(text,allow_duplicate_unrelated=True);edits=[];changes=[]
+    text=raw.decode('utf-8');parsed=Jsonc(text,allow_duplicate_unrelated=True,allow_terminal_root_comma=True);edits=[];changes=[]
     for node in parsed.nodes:
         path=node['path'];value=node['value']
         top=bool(path) and (len(path)==1 or len(path)==2 and isinstance(path[0],int))
@@ -73,5 +75,5 @@ def migrate_waybar(raw,legacy):
                 else:
                     edits.append((node['start'],node['end'],'"idle_inhibitor"'));changes.append('native-module-reference')
     for start,end,new in sorted(edits,reverse=True):text=text[:start]+new+text[end:]
-    Jsonc(text,allow_duplicate_unrelated=True)  # Unrelated original duplicate fields remain literal.
+    Jsonc(text,allow_duplicate_unrelated=True,allow_terminal_root_comma=True)
     return text.encode(),changes
