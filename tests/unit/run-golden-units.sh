@@ -51,6 +51,7 @@ TESTS=(
   tests/unit/test-personal-path-update.sh
   tests/unit/test-current-desktop-routes.sh
   tests/unit/test-desktop-menu-paths.sh
+  tests/unit/test-screenshot-cli.sh
   tests/unit/test-refresh-path-contract.sh
   tests/unit/test-appearance-ownership.sh
   tests/unit/test-lua-controls.sh
