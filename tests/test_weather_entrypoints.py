@@ -28,7 +28,7 @@ import json,os,sys
 from pathlib import Path
 a=sys.argv[1:];assert a[0]=='--kill-after=2s' and a[1] in ['60s','30s'],a
 with (Path(os.environ['HOME'])/'timeouts').open('a') as f:f.write(json.dumps(a)+'\\n')
-os.execv('/usr/bin/timeout',['timeout','--kill-after=.1s','.3s',*a[2:]])
+os.execv('/usr/bin/timeout',['timeout','--kill-after=.1s','30s' if os.environ.get('LONG_WEATHER') else '.3s',*a[2:]])
 ''');p.chmod(0o755)
         self.dummy_primary('success')
         self.fallback=self.scripts/'Weather.sh';self.real_bash=self.fallback.read_bytes()
@@ -44,7 +44,8 @@ from pathlib import Path
 h=Path(os.environ['HOME'])
 with (h/'calls').open('a') as f:f.write('python\\n')
 mode='''+repr(mode)+'''
-if mode=='stall':time.sleep(30)
+if mode=='stall':
+ (h/'backend-pid').write_text(str(os.getpid()));time.sleep(30)
 if mode=='partial':print('{"text":');sys.exit(9)
 if '--test' not in sys.argv:print(json.dumps({'text':'Cached','alt':'Test','tooltip':'Test'}))
 ''')
@@ -123,5 +124,15 @@ else:sys.exit(8)
         self.native_bash()
         code,out,err=self.run_script('Weather.sh',WEATHER_CITY='City/Region',PROVIDER_PLACE='First');self.assertEqual(code,0,err)
         code,out,err=self.run_script('Weather.sh',WEATHER_CITY='City?Region',PROVIDER_PLACE='Second');self.assertEqual(code,0,err);self.assertEqual(json.loads(out)['alt'],'Second');self.assertEqual(len((self.home/'urls').read_text().splitlines()),2)
+    def test_wrapper_cancellation_drains_owned_backend_and_does_not_launch_fallback(self):
+        self.dummy_primary('stall');child=subprocess.Popen(['bash',str(self.scripts/'WeatherWrap.sh')],env={**self.env,'LONG_WEATHER':'1'},stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
+        marker=self.home/'backend-pid'
+        try:
+            deadline=time.monotonic()+3
+            while (not marker.exists() or not marker.stat().st_size) and time.monotonic()<deadline:time.sleep(.01)
+            self.assertTrue(marker.exists());pid=int(marker.read_text());child.terminate();child.communicate(timeout=3);self.assertEqual(child.returncode,143);self.assertEqual(self.calls(),['python'])
+            proc=Path('/proc')/str(pid)/'stat';self.assertTrue(not proc.exists() or proc.read_text().rsplit(')',1)[1].split()[0]=='Z')
+        finally:
+            if child.poll() is None:os.killpg(child.pid,signal.SIGKILL);child.communicate()
 
 if __name__=='__main__':unittest.main(verbosity=2)
