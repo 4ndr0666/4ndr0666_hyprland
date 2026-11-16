@@ -11,6 +11,7 @@ import build_personal_layout_update as builder
 HARNESS=r'''
 local filename,layout,key=arg[1],arg[2],arg[3]
 local bindings={}
+if arg[4]=='defaults' then bindings['SUPER + J']={kind='old'};bindings['SUPER + K']={kind='old'} end
 local function dispatcher(kind,value) return {kind=kind,value=value} end
 local generic=setmetatable({}, {__index=function(_,name) return function(value) return dispatcher(name,value) end end})
 hl={dsp=generic,notification={create=function()end}}
@@ -23,6 +24,7 @@ hl.dsp.window={cycle_next=function(value)
 end}
 hl.get_config=function(name) assert(name=='general.layout');return layout end
 hl.bind=function(chord,action,options) assert(not bindings[chord],'duplicate personal chord');bindings[chord]=action end
+hl.unbind=function(chord) assert(chord=='SUPER + J' or chord=='SUPER + K','unexpected unbind');bindings[chord]=nil end
 hl.config=function(_) error('Unexpected config mutation for a cycling/ratio action') end
 hl.dispatch=function(action)
     assert(type(action)=='table' and action.kind~='exec','Legacy shell fallback must not execute')
@@ -41,8 +43,8 @@ class Routes(unittest.TestCase):
         self.root=Path(self.temp.name);self.harness=self.root/'trace.lua';self.harness.write_text(HARNESS)
         self.before=(ROOT/builder.FIX/'UserKeybinds.lua').read_bytes();self.after=builder.translate(self.before)
         self.candidate=self.root/'UserKeybinds.lua';self.candidate.write_bytes(self.after)
-    def call(self,path,layout,key):
-        return subprocess.run(['texlua',str(self.harness),str(path),layout,key],capture_output=True,text=True,timeout=5,env={**os.environ,'HOME':str(self.root)})
+    def call(self,path,layout,key,*args):
+        return subprocess.run(['texlua',str(self.harness),str(path),layout,key,*args],capture_output=True,text=True,timeout=5,env={**os.environ,'HOME':str(self.root)})
     def test_both_directions_master_and_dwindle_use_the_exact_provider_fields(self):
         for path in [self.candidate,ROOT/'config/hypr/UserConfigs/UserKeybinds.lua']:
             for layout,key,want in [('master','SUPER + J','layout\tcyclenext'),('master','SUPER + K','layout\tcycleprev'),('dwindle','SUPER + J','cycle\ttrue'),('dwindle','SUPER + K','cycle\tfalse')]:
@@ -62,6 +64,10 @@ class Routes(unittest.TestCase):
             p=self.call(before,layout,key);self.assertNotEqual(p.returncode,0);self.assertIn('Legacy shell fallback',p.stdout+p.stderr)
     def test_unknown_edit_cannot_be_silently_translated(self):
         with self.assertRaises(ValueError):builder.translate(self.before.replace(b'hyprctl dispatch layoutmsg mfact +0.3',b'hyprctl dispatch layoutmsg mfact +0.5'))
+    def test_personal_cycling_replaces_both_defaults_without_duplicate_actions(self):
+        for path in [self.candidate,ROOT/'config/hypr/UserConfigs/UserKeybinds.lua']:
+            for key,want in [('SUPER + J','cycle\ttrue'),('SUPER + K','cycle\tfalse')]:
+                p=self.call(path,'dwindle',key,'defaults');self.assertEqual(p.returncode,0,p.stdout+p.stderr);self.assertEqual(p.stdout.strip(),want)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

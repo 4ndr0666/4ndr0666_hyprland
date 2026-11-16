@@ -87,6 +87,9 @@ local function cycle_window(direction)
     end
 end
 
+-- User bindings replace the defaults so one keypress runs one action.
+hl.unbind(mainMod .. " + J")
+hl.unbind(mainMod .. " + K")
 hl.bind(mainMod .. " + J", function() cycle_window("next") end, { description = "cycle next window" })
 hl.bind(mainMod .. " + K", function() cycle_window("prev") end, { description = "cycle previous window" })
 

@@ -90,7 +90,7 @@ class LauncherTests(unittest.TestCase):
         self.assertTrue(lua,'Native Lua runtime required for the binding contract')
         harness=self.base/'binding-test.lua'
         harness.write_text('''local binds = {}
-hl = {dsp = {exec_cmd = function(command) return command end, focus = function(_) return {} end, layout = function(_) return {} end}, bind = function(key, command, _) binds[key] = command end}
+hl = {dsp = {exec_cmd = function(command) return command end, focus = function(_) return {} end, layout = function(_) return {} end}, bind = function(key, command, _) binds[key] = command end, unbind = function(key) binds[key] = nil end}
 dofile(arg[1])
 print(binds["SUPER + SHIFT + F8"])
 print(binds["SUPER + SHIFT + F10"])
