@@ -111,6 +111,9 @@ def weather_update_main(data):
         if status==0:
             path=root/'UserConfigs/Weather.json';raw,info=read_keyboard_helper(path)
             report['place_preferences']={'identity':info,'place':json.loads(raw)['place']}
+            environment_place=os.environ.get('WEATHER_PLACE') or os.environ.get('WEATHER_CITY')
+            report['fixed_place_overridden']=('WEATHER_LAT' in os.environ or 'WEATHER_LON' in os.environ
+                or bool(environment_place and environment_place.strip()!=report['place_preferences']['place']))
             report['installed_helpers']={}
             with tempfile.TemporaryDirectory(prefix='weather-preview-') as temporary:
                 stage=Path(temporary)
@@ -131,6 +134,7 @@ def weather_update_main(data):
             report['configerrors']=bounded_probe(['hyprctl','configerrors'])
             if report['configerrors'].get('exit')!=0 or report['configerrors'].get('stdout','').strip():status=3
             if not report['cache_preserved_during_install']:status=3
+            if report['fixed_place_overridden']:status=3
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
         report.setdefault('installation',{'status':'PRECHECK_STOPPED'});report['probe_error']=str(error);status=1
     after=keyboard_protected(home)

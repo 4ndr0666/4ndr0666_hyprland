@@ -969,7 +969,8 @@ def fetch_fresh_weather(lat: float, lon: float) -> Optional[Tuple[Dict[str, str]
             raise ValueError('Forecast has no valid current temperature')
         aqi = fetch_aqi(lat, lon)
         # If MANUAL_PLACE is set, don't reverse geocode - use the manual place instead
-        place = MANUAL_PLACE or ENV_PLACE or fetch_place(lat, lon)
+        selector = location_selector()
+        place = selector['value'] if selector['mode'] in ['manual-place', 'place'] else fetch_place(lat, lon)
         result = build_output(Location(lat, lon, place), forecast, aqi)
         write_api_cache({'forecast': forecast, 'aqi': aqi, 'place': place, 'selector': location_selector(), 'request': {'latitude': lat, 'longitude': lon}})
         return result

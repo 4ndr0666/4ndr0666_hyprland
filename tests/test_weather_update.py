@@ -102,5 +102,7 @@ class Session:
         (child/'environ').write_bytes(b'PASSWORD=never-export\0HYPRLAND_INSTANCE_SIGNATURE=instance123\0WAYLAND_DISPLAY=wayland-1\0')
         (child/'cmdline').write_bytes(b'hypridle\0-c\0/home/user/idle.conf\0--unknown\0never-export\0')
         context=api['owned_hypridle_context'](proc);self.assertTrue(context['scan_complete']);self.assertEqual(len(context['matches']),1);self.assertNotIn('never-export',json.dumps(context));self.assertEqual(context['matches'][0]['parent_comm'],'Hyprland');self.assertEqual(context['matches'][0]['config_arguments'],['/home/user/idle.conf'])
+    def test_environment_override_is_preserved_and_fixed_preference_acceptance_stays_open(self):
+        self.env['WEATHER_PLACE']='Temporary Override, Country';code,out,err=self.invoke();self.assertEqual(code,3,out+err);r,_,_=self.report(out);self.assertTrue(r['fixed_place_overridden']);self.assertEqual(json.loads(self.preference.read_text())['place'],'Example City, Region, Country');self.assertIn('Temporary Override',r['weather_output']['tooltip'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

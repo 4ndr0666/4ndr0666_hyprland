@@ -110,6 +110,9 @@ class WeatherCache(unittest.TestCase):
         response=mock.Mock(iter_content=lambda **kw:iter([b'x'*2097153]),raise_for_status=lambda:None)
         with self.assertRaises(ValueError):w.response_json(response)
         response.close.assert_called_once()
+    def test_coordinate_override_cannot_be_mislabelled_as_a_different_saved_place(self):
+        with mock.patch.multiple(w,ENV_LAT='45',ENV_LON='-75',ENV_PLACE='Saved Other City'),mock.patch.object(w,'fetch_open_meteo',return_value=forecast()),mock.patch.object(w,'fetch_aqi',return_value=None),mock.patch.object(w,'fetch_place',return_value='Coordinates City'):
+            result=w.fetch_fresh_weather(45,-75);self.assertIsNotNone(result);self.assertIn('Coordinates City',result[0]['tooltip']);self.assertNotIn('Saved Other City',result[0]['tooltip'])
         response=mock.Mock(raise_for_status=mock.Mock(side_effect=RuntimeError('provider error')))
         with self.assertRaises(RuntimeError):w.response_json(response)
         response.close.assert_called_once()
