@@ -30,7 +30,9 @@ request_touchpad() {
     python3 - "$action" <<'PY' || result=$?
 import json
 import os
+from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
@@ -42,6 +44,23 @@ failure_code = 1
 
 def lua_string(value):
     return '"' + ''.join('\\%03d' % byte for byte in value.encode()) + '"'
+
+
+def profile_source():
+    path = Path.home() / '.config/hypr/UserConfigs/Laptops.lua'
+    try:
+        fd = os.open(path.resolve(strict=True), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid() or before.st_size > 16384:
+                return 'nil'
+            raw = stream.read(16385)
+            after = os.fstat(stream.fileno())
+        if len(raw) > 16384 or (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+            return 'nil'
+        return lua_string(raw.decode('utf-8-sig'))
+    except (OSError, UnicodeError):
+        return 'nil'
 
 
 try:
@@ -60,9 +79,12 @@ try:
     if len(name.encode()) > 240 or any(ord(c) < 32 for c in name):
         raise ValueError('Invalid explicit device name')
     argument = lua_string(name) if name else 'nil'
-    expression = ('assert(type(_G.__4ndr0666_touchpad_control_v1) == "function", '
-                  '"Touchpad controller is not loaded; reload the updated Laptops.lua"); '
-                  '_G.__4ndr0666_touchpad_control_v1(' + lua_string(action) + ', ' + argument + ')')
+    module = lua_string(str(Path.home() / '.config/hypr/configs/TouchpadControl.lua'))
+    expression = ('local control = _G.__4ndr0666_touchpad_control_v1; '
+                  'if type(control) ~= "function" then '
+                  'local provider = assert(loadfile(' + module + '))(); '
+                  'control = provider.register(); end; '
+                  'control(' + lua_string(action) + ', ' + argument + ', ' + profile_source() + ')')
     command = ['hyprctl', '-i', signature, 'eval', expression]
     result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
                             text=True, timeout=5)

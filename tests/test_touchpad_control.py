@@ -9,6 +9,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 SCRIPT=Path(os.environ.get('TOUCHPAD_HELPER',str(ROOT/'config/hypr/scripts/TouchPad.sh')))
 PROFILE=ROOT/'config/hypr/UserConfigs/Laptops.lua'
+MODULE=ROOT/'config/hypr/configs/TouchpadControl.lua'
 HARNESS=r'''
 local bindings={}
 local name=(os.getenv('FIXTURE_NAME') or 'fixture-pad'):gsub(' ','-')
@@ -26,8 +27,16 @@ hl.device=function(row)
  local stream=assert(io.open(os.getenv('FIXTURE_CALLS'),'a'));stream:write(row.name..'\t'..tostring(row.enabled)..'\n');stream:close()
 end
 assert(loadfile(arg[1]))()
+local provider
+if arg[3]=='scenario' then provider=assert(loadfile(os.getenv('FIXTURE_ROOT')..'/.config/hypr/configs/TouchpadControl.lua'))() end
+local profile_file=assert(io.open(arg[1],'rb'));local profile_text=profile_file:read('*a');profile_file:close()
+local function reset_controller()
+ local raw=provider.register()
+ _G.__4ndr0666_touchpad_control_v1=function(action,override) return raw(action,override,profile_text) end
+end
 if arg[3]=='scenario' then
- local f=assert(loadfile(arg[2],'t',setmetatable({fail_next=function()fail=true end,forget_api=function()hl.get_devices=nil end},{__index=_G})))
+ reset_controller()
+ local f=assert(loadfile(arg[2],'t',setmetatable({fail_next=function()fail=true end,forget_api=function()hl.get_devices=nil end,reset_controller=reset_controller,provider=provider},{__index=_G})))
  f()
 else
  local f=assert(loadfile(arg[2]));local ok,msg=pcall(f)
@@ -55,7 +64,10 @@ class Touchpad(unittest.TestCase):
         self.root=Path(self.temp.name);self.bin=self.root/'bin';self.bin.mkdir()
         (self.root/'harness.lua').write_text(HARNESS)
         raw=PROFILE.read_text();assert raw.count('local Touchpad_Device = ""')==1
-        (self.root/'Laptops.lua').write_text(raw.replace('local Touchpad_Device = ""','local Touchpad_Device = os.getenv("CONFIGURED_DEVICE") or ""'))
+        profile=raw.replace('local Touchpad_Device = ""','local Touchpad_Device = os.getenv("CONFIGURED_DEVICE") or ""')
+        (self.root/'Laptops.lua').write_text(profile)
+        target=self.root/'.config/hypr/UserConfigs/Laptops.lua';target.parent.mkdir(parents=True);target.write_text(profile)
+        target=self.root/'.config/hypr/configs/TouchpadControl.lua';target.parent.mkdir(parents=True);target.write_bytes(MODULE.read_bytes())
         self.calls=self.root/'requests';self.env={**os.environ,'HOME':str(self.root),'FIXTURE_ROOT':str(self.root),'FIXTURE_CALLS':str(self.calls),'FIXTURE_NAME':'fixture-pad','CONFIGURED_DEVICE':'fixture-pad','HYPRLAND_INSTANCE_SIGNATURE':'fixture_123_4','PATH':str(self.bin)+':/usr/bin:/bin','TOUCHPAD_DEVICE':'','TOUCHPAD_KEYWORD':''}
         p=self.bin/'hyprctl';p.write_text(PROVIDER);p.chmod(0o755)
         p=self.bin/'notify-send';p.write_text('#!/bin/sh\nexit 9\n');p.chmod(0o755)
@@ -72,7 +84,7 @@ class Touchpad(unittest.TestCase):
         p=self.scenario('fail_next();local ok=pcall(_G.__4ndr0666_touchpad_control_v1,"toggle"); assert(not ok);assert(_G.__4ndr0666_touchpad_control_v1("toggle")==false)')
         self.assertEqual(p.returncode,0,p.stdout+p.stderr);self.assertEqual([r.split('\t')[1] for r in self.requested()],['true','false'])
     def test_reload_recreates_default_and_controller_together(self):
-        p=self.scenario('assert(_G.__4ndr0666_touchpad_control_v1("toggle")==false); assert(loadfile(arg[1]))(); assert(_G.__4ndr0666_touchpad_control_v1("toggle")==false)')
+        p=self.scenario('assert(_G.__4ndr0666_touchpad_control_v1("toggle")==false); assert(loadfile(arg[1]))(); reset_controller(); assert(_G.__4ndr0666_touchpad_control_v1("toggle")==false)')
         self.assertEqual(p.returncode,0,p.stdout+p.stderr);self.assertEqual([r.split('\t')[1] for r in self.requested()],['true','false','true','false'])
     def test_unknown_missing_duplicate_or_nonpointer_target_never_toggles(self):
         for kind in ['missing','duplicate','keyboard']:
@@ -100,8 +112,30 @@ class Touchpad(unittest.TestCase):
         p=self.invoke(BAD_ACK='1');self.assertEqual(p.returncode,1,p.stderr);self.assertFalse(self.requested())
     def test_deadline_is_bounded_and_no_success_is_reported(self):
         p=self.invoke(STALL='1');self.assertEqual(p.returncode,124,p.stderr);self.assertIn('timed out',p.stderr);self.assertNotIn('REQUEST_ACCEPTED',p.stdout);self.assertFalse(self.requested())
-    def test_helper_rejects_missing_controller_before_any_input_request(self):
-        (self.root/'Laptops.lua').write_text('hl={}\n');p=self.invoke();self.assertEqual(p.returncode,1,p.stderr);self.assertIn('not loaded',p.stderr);self.assertFalse(self.requested())
+    def test_profile_projection_uses_real_lua_and_never_replays_effects(self):
+        code = r'''local text = '--[[ hl.device({name="wrong",enabled=true}) ]]\n' ..
+        'local name="fixture" .. "-pad"; hl.exec_cmd("must-not-run"); hl.env("X","Y"); hl.device({name=name,enabled=false}); return true'
+        local name, initial=provider.configured(text);assert(name=='fixture-pad' and initial==false)
+        local control=provider.register();assert(control('toggle',nil,text)==true)'''
+        p=self.scenario(code);self.assertEqual(p.returncode,0,p.stdout+p.stderr)
+        self.assertEqual([r.split('\t')[1] for r in self.requested()],['true','true'])
+    def test_ambiguous_profile_requires_explicit_target_and_rejects_os_execution(self):
+        code=r'''local text='hl.device({name="fixture-pad",enabled=true});hl.device({name="other",enabled=true})'
+        local c=provider.register();assert(not pcall(c,'toggle',nil,text));assert(c('disable','fixture-pad',text)==false)
+        assert(not pcall(provider.configured,'os.execute("must-not-run")'))'''
+        p=self.scenario(code);self.assertEqual(p.returncode,0,p.stdout+p.stderr)
+        self.assertEqual([r.split('\t')[1] for r in self.requested()],['true','false'])
+    def test_helper_rejects_missing_module_before_any_input_request(self):
+        (self.root/'.config/hypr/configs/TouchpadControl.lua').unlink()
+        p=self.invoke(CONFIGURED_DEVICE='');self.assertEqual(p.returncode,1,p.stderr);self.assertFalse(self.requested())
+    def test_personal_profile_symlink_is_read_without_changing_it(self):
+        profile=self.root/'.config/hypr/UserConfigs/Laptops.lua';raw=profile.read_bytes();profile.unlink()
+        target=self.root/'personal.lua';target.write_bytes(raw);profile.symlink_to(target)
+        p=self.invoke();self.assertEqual(p.returncode,0,p.stderr);self.assertTrue(profile.is_symlink());self.assertEqual(target.read_bytes(),raw)
+    def test_oversized_or_fifo_profile_cannot_trigger_a_request(self):
+        profile=self.root/'.config/hypr/UserConfigs/Laptops.lua';profile.write_bytes(b'x'*16385)
+        p=self.invoke(CONFIGURED_DEVICE='');self.assertEqual(p.returncode,1,p.stderr);self.assertFalse(self.requested())
+        profile.unlink();os.mkfifo(profile);p=self.invoke(CONFIGURED_DEVICE='');self.assertEqual(p.returncode,1,p.stderr);self.assertFalse(self.requested())
 
 
 if __name__=='__main__':unittest.main(verbosity=2)
