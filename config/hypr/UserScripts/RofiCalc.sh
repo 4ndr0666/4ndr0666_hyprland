@@ -26,7 +26,8 @@ main() (
         if ((status == 1)); then return 0; fi
         if ((status != 0)); then printf 'Calculator: Rofi failed (%s)\n' "$status" >&2; return "$status"; fi
         [[ -n "$result" ]] || continue
-        calc_result=$(timeout --kill-after=1 30 qalc -t -- "$result" 2>"$scratch/error"); status=$?
+        # Keep Qalculate's existing evaluation lifetime, including lengthy calculations.
+        calc_result=$(qalc -t -- "$result" 2>"$scratch/error"); status=$?
         if ((status != 0)) || [[ -z "$calc_result" ]]; then
             cat -- "$scratch/error" >&2
             printf 'Calculator: evaluation failed (%s)\n' "$status" >&2
