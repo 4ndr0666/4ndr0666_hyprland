@@ -16,16 +16,20 @@ INSTALLER_RUNTIME_PACKAGES=(
 CORE_PACKAGES=(
   bc
   cliphist
+  coreutils
   curl
   dbus
   grim
   gvfs
   gvfs-mtp
   hyprpolkitagent
+  hyprpicker
   imagemagick
   jq
   kitty
   kvantum
+  libnotify
+  libqalculate
   libspng
   network-manager-applet
   pamixer
