@@ -65,11 +65,11 @@ apply_effect() {
             timeout --kill-after=2s 120s magick "$wallpaper_current" -emboss 0x5 "$destination"
             ;;
         "Frame Raised")
-            bevel="$(timeout --kill-after=2s 120s magick "$wallpaper_current" -format '%[fx:max(0,min(150,floor((min(w,h)-1)/2)))]' info:)"
+            bevel="$(timeout --kill-after=2s 120s magick "${wallpaper_current}[0]" -format '%[fx:max(0,min(150,floor((min(w,h)-1)/2)))]' info:)"
             timeout --kill-after=2s 120s magick "$wallpaper_current" +raise "$bevel" "$destination"
             ;;
         "Frame Sunk")
-            bevel="$(timeout --kill-after=2s 120s magick "$wallpaper_current" -format '%[fx:max(0,min(150,floor((min(w,h)-1)/2)))]' info:)"
+            bevel="$(timeout --kill-after=2s 120s magick "${wallpaper_current}[0]" -format '%[fx:max(0,min(150,floor((min(w,h)-1)/2)))]' info:)"
             timeout --kill-after=2s 120s magick "$wallpaper_current" -raise "$bevel" "$destination"
             ;;
         "Negate")

@@ -109,10 +109,10 @@ class Wallpaper(unittest.TestCase):
     def test_animated_gif_and_webp_keep_frames_delay_and_reversible_original(self):
         for extension in ['gif','webp']:
             original=(ROOT/'tests/fixtures/wallpaper-effects'/('animated.'+extension)).read_bytes();self.current.write_bytes(original)
-            for choice in ['Negate','No Effects']:
+            for choice in [*EFFECTS[1:],'No Effects']:
                 p=self.invoke('--effect',choice);self.assertEqual(p.returncode,0,p.stdout+p.stderr);self.assertEqual(self.current.read_bytes(),original)
                 if self.env['REAL_MAGICK']:
-                    p=subprocess.run([self.env['REAL_MAGICK'],'identify','-format','%n %T ',str(self.output)],capture_output=True,text=True,timeout=5);self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.split(),['2','10','2','20'])
+                    p=subprocess.run([self.env['REAL_MAGICK'],'identify','-format','%n %T ',str(self.output)],capture_output=True,text=True,timeout=5);self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.split(),['2','10','2','20'],(extension,choice,p.stdout))
                 else:self.assertEqual(self.output.read_bytes(),original)
             self.assertEqual(self.output.read_bytes(),original)
     def test_no_effects_after_effect_restores_original_output_and_palette_input(self):
