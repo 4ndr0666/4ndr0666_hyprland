@@ -36,6 +36,7 @@ class Receiver(unittest.TestCase):
     def test_exact_coupled_install_preserves_target_selection_and_every_other_file(self):
         code,j=self.invoke();self.assertEqual(code,0,self.error);after=self.inventory();self.assertEqual({k for k in after if after[k]!=self.before[k]},set(builder.PINS)|{'.config/hypr/configs/TouchpadControl.lua'})
         for name in builder.PINS:self.assertEqual(after[name][1],self.before[name][1]);self.assertEqual(after[name][0],(ROOT/'config/hypr'/name.removeprefix('.config/hypr/')).read_bytes())
+        self.assertEqual(after['.config/hypr/configs/TouchpadControl.lua'],((ROOT/'config/hypr/configs/TouchpadControl.lua').read_bytes(),0o644))
         self.assertEqual(after['.config/hypr/UserConfigs/Laptops.lua'],self.before['.config/hypr/UserConfigs/Laptops.lua']);r=self.report();self.assertTrue(r['protected_preserved']);self.assertEqual(len(r['protected_before']),401);self.assertEqual(len(r['file_journal']['rows']),2);self.assertEqual(r['runtime'],'NOT_EXECUTED;GRAPHICAL_ACCEPTANCE_PENDING')
     def test_repeat_and_rollback_restore_both_exact_originals(self):
         code,j=self.invoke();self.assertEqual(code,0,self.error);journal=str(Path(j['transaction'])/'journal.json');after=self.inventory();code,j=self.invoke();self.assertEqual(code,0,self.error);self.assertEqual(j['status'],'ALREADY_REPAIRED');self.assertEqual(self.inventory(),after);code,j=self.invoke('--rollback',journal);self.assertEqual(code,0,self.error);self.assertEqual(self.inventory(),self.before)

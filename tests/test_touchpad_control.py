@@ -143,6 +143,10 @@ class Touchpad(unittest.TestCase):
     def test_missing_ipc_provider_retains_exit127(self):
         (self.bin/'hyprctl').unlink();(self.bin/'python3').symlink_to('/usr/bin/python3')
         p=self.invoke(PATH=str(self.bin));self.assertEqual(p.returncode,127,p.stderr);self.assertFalse(self.requested())
+    def test_old_runtime_marker_is_preserved_and_not_treated_as_device_state(self):
+        runtime=self.root/'runtime';runtime.mkdir();marker=runtime/'touchpad.status';marker.write_text('false\n')
+        p=self.invoke(XDG_RUNTIME_DIR=str(runtime));self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(marker.read_text(),'false\n');self.assertEqual([r.split('\t')[1] for r in self.requested()],['true','false'])
 
 
 if __name__=='__main__':unittest.main(verbosity=2)
