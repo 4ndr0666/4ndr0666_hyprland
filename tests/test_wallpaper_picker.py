@@ -76,7 +76,7 @@ class Picker(unittest.TestCase):
 
 class Ownership(unittest.TestCase):
     def setUp(self):
-        self.ns={'__name__':'owner_fixture'};exec(compile(CODE,'WallpaperSelect.sh:PY_OWNER','exec'),self.ns)
+        self.ns={'__name__':'owner_fixture'};exec(compile(CODE,'WallpaperSelect.sh:PY_OWNER','exec'),self.ns);self.real_service_query=self.ns['service_main_pids'];self.ns['service_main_pids']=mock.Mock(return_value=set())
     def test_filter_checks_uid_exact_name_signature_and_wayland_display(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);(p/'comm').write_text('mpvpaper\n');(p/'environ').write_bytes(b'HYPRLAND_INSTANCE_SIGNATURE=same\0WAYLAND_DISPLAY=wayland-1\0PRIVATE_NOT_REPORTED=x\0');f=self.ns['matches_player'];self.assertTrue(f(p,(b'same',b'wayland-1')));self.assertFalse(f(p,(b'other',b'wayland-1')));self.assertFalse(f(p,(b'same',b'wayland-2')))
@@ -103,6 +103,16 @@ class Ownership(unittest.TestCase):
         with mock.patch.object(os,'pidfd_open',side_effect=[44,45]),mock.patch.object(os,'close') as close,mock.patch.object(signal,'pidfd_send_signal') as send:
             with self.assertRaises(PermissionError):self.ns['stop_players']()
             send.assert_not_called();self.assertEqual([r.args[0] for r in close.call_args_list],[45,44])
+    def test_service_main_process_is_never_signalled(self):
+        self.ns['session_players']=mock.Mock(return_value=[123]);self.ns['matches_player']=mock.Mock(return_value=True);self.ns['current_context']=lambda:(b'fixture',b'fixture');self.ns['service_main_pids'].return_value={123}
+        with mock.patch.object(os,'pidfd_open',return_value=44),mock.patch.object(os,'close') as close,mock.patch.object(signal,'pidfd_send_signal') as send:
+            with self.assertRaisesRegex(ValueError,'service owns'):self.ns['stop_players']()
+            send.assert_not_called();close.assert_called_once_with(44)
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'123').mkdir();(root/'123/cgroup').write_text('0::/user.slice/user@1000.service/app.slice/player.service\n')
+            response=types.SimpleNamespace(returncode=0,stdout='LoadState=loaded\nMainPID=123\n')
+            with mock.patch.object(self.ns['subprocess'],'run',return_value=response) as command:
+                cache={};self.assertEqual(self.real_service_query(123,cache,root),{123});self.assertEqual(command.call_count,4);self.real_service_query(123,cache,root);self.assertEqual(command.call_count,4)
     def test_image_callers_share_controller_and_automatic_rotation_stays_disabled(self):
         for name in ['WallpaperEffects.sh','WallpaperRandom.sh','WallpaperAutoChange.sh']:self.assertIn('WallpaperSelect.sh" --prepare-image',(ROOT/'config/hypr/UserScripts'/name).read_text())
         active=[line.strip() for line in (ROOT/'config/hypr/configs/Startup_Apps.lua').read_text().splitlines() if not line.strip().startswith('--')];self.assertFalse(any('WallpaperAutoChange' in s for s in active))

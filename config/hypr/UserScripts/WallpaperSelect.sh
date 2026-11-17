@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 import select
 import signal
+import subprocess
 import sys
 import time
 
@@ -41,7 +42,7 @@ def current_context():
 
 def matches_player(directory, context):
     try:
-        if directory.stat().st_uid != os.getuid() or (directory/'comm').read_text().removesuffix('\n') not in NAMES:
+        if directory.stat().st_uid != os.getuid() or (directory/'comm').read_bytes().removesuffix(b'\n').decode('ascii', 'replace') not in NAMES:
             return False
         with (directory/'environ').open('rb') as stream:
             raw = stream.read(262145)
@@ -67,6 +68,32 @@ def session_players():
     return [int(p.name) for p in Path('/proc').iterdir() if p.name.isdigit() and matches_player(p, context)]
 
 
+def service_main_pids(pid, cache, root=Path('/proc')):
+    # A player launched by a service keeps that service's lifecycle owner.
+    # Query both managers because root/user units can share the same short name.
+    units = {part for line in (root/str(pid)/'cgroup').read_text().splitlines()
+             for part in line.split(':', 2)[-1].split('/') if part.endswith('.service')}
+    result = set()
+    for unit in units:
+        if unit not in cache:
+            owners = set()
+            verified = False
+            for scope in (['--user'], []):
+                env = dict(os.environ)
+                if not env.get('DBUS_SESSION_BUS_ADDRESS') or 'autolaunch:' in env['DBUS_SESSION_BUS_ADDRESS']:
+                    env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=' + env.get('XDG_RUNTIME_DIR', '/run/user/'+str(os.getuid())) + '/bus'
+                p = subprocess.run(['systemctl', *scope, 'show', '--no-pager', '--property=MainPID', '--property=LoadState', '--', unit], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2, env=env)
+                fields = dict(line.split('=', 1) for line in p.stdout.splitlines() if '=' in line)
+                if p.returncode == 0 and fields.get('LoadState') == 'loaded' and fields.get('MainPID', '').isdigit():
+                    verified = True
+                    owners.add(int(fields['MainPID']))
+            if not verified:
+                raise ValueError('Could not verify the service lifecycle owner; no wallpaper client was signalled')
+            cache[unit] = owners
+        result.update(cache[unit])
+    return result
+
+
 def stop_players():
     players = session_players()
     if not players:
@@ -75,6 +102,7 @@ def stop_players():
         raise ValueError('This Python/kernel lacks PIDfd support; no wallpaper clients were signalled')
     with contextlib.ExitStack() as stack:
         targets = []
+        service_cache = {}
         for pid in players:
             try:
                 fd = os.pidfd_open(pid, 0)
@@ -83,6 +111,16 @@ def stop_players():
             stack.callback(os.close, fd)
             # Recheck context after pinning the process identity in the kernel.
             if matches_player(Path('/proc')/str(pid), current_context()):
+                try:
+                    owners = service_main_pids(pid, service_cache)
+                except ProcessLookupError:
+                    continue
+                except FileNotFoundError:
+                    if not Path('/proc', str(pid)).exists():
+                        continue
+                    raise
+                if pid in owners:
+                    raise ValueError('A service owns this wallpaper player; its lifecycle was preserved')
                 targets.append(fd)
         for fd in targets:
             try:
@@ -101,7 +139,7 @@ def stop_players():
 if __name__ == '__main__':
     try:
         stop_players()
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         print('Wallpaper transition stopped: ' + str(error), file=sys.stderr)
         raise SystemExit(1)
 PY_OWNER
