@@ -68,6 +68,7 @@ TESTS=(
   tests/unit/test-exhaustive-hypr-capture.sh
   tests/unit/test-personal-layout-routes.sh
   tests/unit/test-touchpad-control.sh
+  tests/unit/test-wallpaper-effects-integration.sh
   tests/unit/test-idle-session.sh
   tests/unit/test-idle-startup-update.sh
   tests/unit/test-waybar-native-idle.sh
