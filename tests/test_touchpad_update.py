@@ -34,7 +34,7 @@ class Receiver(unittest.TestCase):
     def inventory(self):
         return {str(p.relative_to(self.home)):(p.read_bytes(),p.stat().st_mode&0o777) for p in (self.home/'.config').rglob('*') if p.is_file() and not p.is_symlink()}
     def test_exact_coupled_install_preserves_target_selection_and_every_other_file(self):
-        code,j=self.invoke();self.assertEqual(code,0,self.error);after=self.inventory();self.assertEqual({k for k in after if after[k]!=self.before[k]},set(builder.PINS)|{'.config/hypr/configs/TouchpadControl.lua'})
+        code,j=self.invoke();self.assertEqual(code,0,self.error);after=self.inventory();self.assertEqual({k for k in self.before.keys() | after.keys() if after.get(k)!=self.before.get(k)},set(builder.PINS)|{'.config/hypr/configs/TouchpadControl.lua'})
         for name in builder.PINS:self.assertEqual(after[name][1],self.before[name][1]);self.assertEqual(after[name][0],(ROOT/'config/hypr'/name.removeprefix('.config/hypr/')).read_bytes())
         self.assertEqual(after['.config/hypr/configs/TouchpadControl.lua'],((ROOT/'config/hypr/configs/TouchpadControl.lua').read_bytes(),0o644))
         self.assertEqual(after['.config/hypr/UserConfigs/Laptops.lua'],self.before['.config/hypr/UserConfigs/Laptops.lua']);r=self.report();self.assertTrue(r['protected_preserved']);self.assertEqual(len(r['protected_before']),401);self.assertEqual(len(r['file_journal']['rows']),2);self.assertEqual(r['runtime'],'NOT_EXECUTED;GRAPHICAL_ACCEPTANCE_PENDING')
