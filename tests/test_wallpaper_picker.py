@@ -57,6 +57,11 @@ class Picker(unittest.TestCase):
         self.file('image.png')
         for env,expected in [(dict(MENU_RC='1'),0),(dict(MENU_RC='2'),2),(dict(ROW='-1'),1),(dict(ROW='2'),1),(dict(ROW='9999999999999999999999'),1),(dict(ROW='$(false)'),1)]:
             (self.home/'calls').unlink(missing_ok=True);p=self.invoke(**env);self.assertEqual(p.returncode,expected,p.stderr);self.assertFalse(any(r[0] in ['awww','python3','WallustAwww.sh','Refresh.sh'] for r in self.calls()))
+    def test_partial_failed_scan_or_sort_stops_before_menu_or_rendering(self):
+        path=self.file('image.png')
+        for tool in ['find','sort']:
+            shim=self.bin/tool;shim.write_text('#!/usr/bin/python3\nimport sys\nsys.stdout.buffer.write('+repr(str(path).encode()+b'\0')+');sys.exit(73)\n');shim.chmod(0o755)
+            (self.home/'calls').unlink(missing_ok=True);result=self.invoke();self.assertEqual(result.returncode,73,result.stderr);self.assertFalse(any(c[0] in ['hyprctl','rofi','awww','python3'] for c in self.calls()));self.assertFalse(list(self.tmp.iterdir()));shim.unlink()
     def test_random_uses_original_exact_path_without_looking_up_its_basename(self):
         path=self.file("single 'random'.png");p=self.invoke(ROW='0');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(next(r for r in self.calls() if r[:2]==['awww','img'])[4],str(path))
     def test_controller_failure_and_generation_failure_never_continue(self):

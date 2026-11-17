@@ -226,7 +226,8 @@ main() {
     [[ -f "$rofi_theme" ]] || { printf 'Wallpaper Rofi theme is missing: %s\n' "$rofi_theme" >&2; return 1; }
     scan_file="$(mktemp)"
     find -L "$wallDIR" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.bmp' -o -iname '*.tiff' -o -iname '*.webp' -o -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.mov' -o -iname '*.webm' \) -print0 >"$scan_file"
-    mapfile -d '' -t PICS < <(LC_ALL=C sort -z "$scan_file")
+    LC_ALL=C sort -z -o "$scan_file" -- "$scan_file"
+    mapfile -d '' -t PICS < "$scan_file"
     local valid=()
     for path in "${PICS[@]}"; do
         # Rofi's row protocol reserves these bytes; never map an injected row.
