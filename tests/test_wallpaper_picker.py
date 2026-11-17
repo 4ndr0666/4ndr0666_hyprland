@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import re
+import time
 import subprocess
 import tempfile
 import types
@@ -23,7 +25,9 @@ if name=='hyprctl':print(json.dumps([dict(name='fixture-output',focused=True,hei
 elif name=='rofi':(home/'menu').write_bytes(sys.stdin.buffer.read());print(os.environ.get('ROW','1'));sys.exit(int(os.environ.get('MENU_RC','0')))
 elif name=='python3':(home/'owner-code').write_text(sys.stdin.read())
 elif name in ['magick','ffmpeg']:Path(args[-1]).write_bytes(b'preview')
-elif name=='mpvpaper':(home/'video-pid').write_text(str(os.getpid()));time.sleep(.6)
+elif name=='mpvpaper':
+ (home/'video-pid').write_text(str(os.getpid()));deadline=time.monotonic()+10
+ while not (home/'video-release').exists() and time.monotonic()<deadline:time.sleep(.01)
 '''
 
 
@@ -40,10 +44,19 @@ class Picker(unittest.TestCase):
             p=self.bin/name;p.write_text(PROVIDER);p.chmod(0o755)
         for name in ['WallustAwww.sh','Refresh.sh']:
             p=self.home/'.config/hypr/scripts'/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(PROVIDER);p.chmod(0o755)
-        self.env={**os.environ,'HOME':str(self.home),'PATH':str(self.bin)+':/usr/bin:/bin','TMPDIR':str(self.tmp),'XDG_RUNTIME_DIR':str(self.runtime),'HYPRLAND_INSTANCE_SIGNATURE':'fixture_123','WAYLAND_DISPLAY':'wayland-fixture'}
+        self.env={**os.environ,'HOME':str(self.home),'PATH':str(self.bin)+':/usr/bin:/bin','TMPDIR':str(self.tmp),'XDG_RUNTIME_DIR':str(self.runtime),'HYPRLAND_INSTANCE_SIGNATURE':'fixture_123','WAYLAND_DISPLAY':'wayland-fixture'};self.video_pid=None;self.addCleanup(self.cleanup_video)
     def file(self,name,raw=b'fixture'):
         p=self.wall/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw);return p
-    def invoke(self,*args,**env):return subprocess.run([BASH,str(SCRIPT),*args],capture_output=True,text=True,env={**self.env,**env},timeout=10)
+    def cleanup_video(self):
+        if self.video_pid is not None:
+            (self.home/'video-release').touch()
+            try:os.waitpid(self.video_pid,0)
+            except ChildProcessError:pass
+    def invoke(self,*args,**env):
+        p=subprocess.run([BASH,str(SCRIPT),*args],capture_output=True,text=True,env={**self.env,**env},timeout=10)
+        match=re.search(r'client started \(pid ([0-9]+)\)',p.stdout)
+        if match:self.video_pid=int(match[1])
+        return p
     def calls(self):return [json.loads(s) for s in (self.home/'calls').read_text().splitlines()] if (self.home/'calls').exists() else []
     def test_exact_indices_preserve_duplicate_basenames_quotes_globs_and_unicode(self):
         names=['a/same.png',"b/same.png","quoted 'pic [1] ä.png"]
@@ -74,7 +87,11 @@ class Picker(unittest.TestCase):
         self.file('a/same.gif');self.file('b/same.gif');p=self.invoke();self.assertEqual(p.returncode,0,p.stderr);calls=[r for r in self.calls() if r[0]=='magick'];self.assertEqual(len(calls),2);self.assertNotEqual(calls[0][-1],calls[1][-1]);self.assertTrue(all(r[1].endswith('same.gif[0]') for r in calls));self.assertEqual(len(list((self.home/'.cache/4ndr0666-wallpaper').glob('*.png'))),2);self.assertFalse(list((self.home/'.cache/4ndr0666-wallpaper').glob('.preview.*')))
         self.file('third.gif');p=self.invoke(FAIL='magick');self.assertEqual(p.returncode,0,p.stderr);self.assertIn(b'image-x-generic',(self.home/'menu').read_bytes())
     def test_video_retains_all_output_muted_loop_and_does_not_kill_awww(self):
-        path=self.file("video 'clip'.MP4");p=self.invoke();self.assertEqual(p.returncode,0,p.stderr);calls=self.calls();self.assertIn(['mpvpaper','*','-o','load-scripts=no no-audio --loop',str(path)],calls);self.assertNotIn(['awww','kill'],calls);self.assertNotIn('pkill',[r[0] for r in calls]);pid=int((self.home/'video-pid').read_text());self.assertEqual(os.waitpid(pid,0)[0],pid);self.assertIn('client started',p.stdout);self.assertTrue(list(self.runtime.glob('*.log')))
+        path=self.file("video 'clip'.MP4");p=self.invoke();self.assertEqual(p.returncode,0,p.stderr)
+        deadline=time.monotonic()+5
+        while not (self.home/'video-pid').exists() and time.monotonic()<deadline:time.sleep(.01)
+        self.assertTrue((self.home/'video-pid').exists(),'owned fixture child did not become ready')
+        calls=self.calls();self.assertIn(['mpvpaper','*','-o','load-scripts=no no-audio --loop',str(path)],calls);self.assertNotIn(['awww','kill'],calls);self.assertNotIn('pkill',[r[0] for r in calls]);pid=int((self.home/'video-pid').read_text());(self.home/'video-release').touch();self.assertEqual(os.waitpid(pid,0)[0],pid);self.assertIn('client started',p.stdout);self.assertTrue(list(self.runtime.glob('*.log')))
     def test_prepare_image_mode_is_noninteractive_and_help_needs_no_context(self):
         p=self.invoke('--prepare-image');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual([r[0] for r in self.calls()],['python3']);p=self.invoke('--help',HOME='/missing',HYPRLAND_INSTANCE_SIGNATURE='');self.assertEqual(p.returncode,0,p.stderr);self.assertIn('Common command',p.stdout)
 
