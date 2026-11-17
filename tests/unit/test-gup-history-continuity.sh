@@ -241,4 +241,11 @@ assert any(
 ), f"tab/newline rename was not recorded exactly: {report['rename_events']!r}"
 PY
 
-printf '[PASS] complete path inventory, shared blob paths, explicit retirement authorization, strict unresolved-path gate, and invalid-input rejection.\n'
+# Check the maintained manifest against actual repository history as well as fixtures.
+# This catches real retirement records missing fields accepted by older tooling.
+python3 "$ROOT/scripts/gup-history-continuity.py" --root "$ROOT" \
+  --scope config/hypr --dispositions docs/audits/gup-history-continuity-dispositions.json \
+  --strict --output "$TMP/actual-repository-report.json" ||
+  fail "actual repository history or maintained dispositions do not reconcile"
+
+printf '[PASS] complete path inventory, shared blob paths, explicit retirement authorization, strict unresolved-path gate, invalid-input rejection, and actual maintained history.\n'
