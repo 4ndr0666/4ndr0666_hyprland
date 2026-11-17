@@ -36,6 +36,11 @@ atomic_copy() {
 }
 
 no-effects() {
+    [[ -x "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh" ]] || { printf "%s\n" "Wallpaper session controller is unavailable." >&2; exit 1; }
+    # A version marker makes mixed-version install/rollback safe: never run an old picker as a controller.
+    if grep -Fq "WALLPAPER_PREPARE_IMAGE_V1" "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh"; then
+        "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh" --prepare-image
+    fi
     timeout --kill-after=1s 10s awww img -o "$focused_monitor" "$wallpaper_current" "${AWWW_PARAMS[@]}"
     "$SCRIPTSDIR/WallustAwww.sh" --preserve-original "$wallpaper_current"
     "$SCRIPTSDIR/Refresh.sh"
@@ -171,6 +176,11 @@ main() {
     mv -f -- "$tmp_output" "$wallpaper_output"
     tmp_output=''
 
+    [[ -x "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh" ]] || { printf "%s\n" "Wallpaper session controller is unavailable." >&2; exit 1; }
+    # A version marker makes mixed-version install/rollback safe: never run an old picker as a controller.
+    if grep -Fq "WALLPAPER_PREPARE_IMAGE_V1" "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh"; then
+        "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh" --prepare-image
+    fi
     timeout --kill-after=1s 10s awww img -o "$focused_monitor" "$wallpaper_output" "${AWWW_PARAMS[@]}"
     "$SCRIPTSDIR/WallustAwww.sh" --preserve-original "$wallpaper_output"
     "$SCRIPTSDIR/Refresh.sh"

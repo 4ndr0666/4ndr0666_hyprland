@@ -24,6 +24,10 @@ fi
 # This controls (in seconds) when to switch to the next image.
 INTERVAL=1800
 
+# Preserve the native rotation transition defaults, allowing explicit user overrides.
+export AWWW_TRANSITION_FPS="${AWWW_TRANSITION_FPS:-60}"
+export AWWW_TRANSITION_TYPE="${AWWW_TRANSITION_TYPE:-simple}"
+
 while true; do
     mapfile -d '' wallpapers < <(find "$1" -type f -print0 | shuf -z)
     ((${#wallpapers[@]})) || {
@@ -32,6 +36,12 @@ while true; do
     }
 
     for img in "${wallpapers[@]}"; do
+        timeout --kill-after=1s 5s awww query >/dev/null
+        [[ -x "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh" ]] || { printf "%s\n" "Wallpaper session controller is unavailable." >&2; exit 1; }
+        # A version marker makes mixed-version install/rollback safe: never run an old picker as a controller.
+        if grep -Fq "WALLPAPER_PREPARE_IMAGE_V1" "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh"; then
+            "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh" --prepare-image
+        fi
         awww img -o "$focused_monitor" "$img"
         # Generate and validate Wallust outputs once, from the exact image path.
         "$wallust_script" "$img"

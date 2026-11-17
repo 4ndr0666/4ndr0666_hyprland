@@ -52,6 +52,7 @@ class Wallpaper(unittest.TestCase):
         self.root=self.home/'.config/hypr';self.current=self.root/'wallpaper_effects/.wallpaper_current';self.current.parent.mkdir(parents=True);self.original=png();self.current.write_bytes(self.original);self.output=self.current.with_name('.wallpaper_modified');self.output.write_bytes(b'prior-output')
         for name in ['scripts/WallustAwww.sh','UserScripts/WallpaperEffects.sh']:
             p=self.root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes((ROOT/'config/hypr'/name).read_bytes());p.chmod(0o755)
+        p=self.root/'UserScripts/WallpaperSelect.sh';p.write_text('#!/bin/sh\n# WALLPAPER_PREPARE_IMAGE_V1\nprintf \'["prepare-image"]\\n\' >> "$HOME/calls.jsonl"\n');p.chmod(0o755)
         p=self.root/'scripts/Refresh.sh';p.write_text('#!/bin/sh\nprintf \'["refresh"]\\n\' >> "$HOME/calls.jsonl"\n');p.chmod(0o755)
         for path,raw in [('.config/rofi/config-wallpaper-effect.rasi','/* fixture */'),('.config/rofi/wallust/colors-rofi.rasi','old-rofi'),('.config/waybar/wallust/colors-waybar.css','old-waybar')]:
             p=self.home/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(raw)
@@ -115,6 +116,9 @@ class Wallpaper(unittest.TestCase):
                     p=subprocess.run([self.env['REAL_MAGICK'],'identify','-format','%n %T ',str(self.output)],capture_output=True,text=True,timeout=5);self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.split(),['2','10','2','20'],(extension,choice,p.stdout))
                 else:self.assertEqual(self.output.read_bytes(),original)
             self.assertEqual(self.output.read_bytes(),original)
+    def test_mixed_version_old_picker_is_not_executed_as_a_controller(self):
+        p=self.root/'UserScripts/WallpaperSelect.sh';p.write_text('#!/bin/sh\nprintf \'["unexpected-legacy-picker"]\\n\' >> "$HOME/calls.jsonl"\n');p.chmod(0o755)
+        result=self.invoke('--effect','No Effects');self.assertEqual(result.returncode,0,result.stderr);self.assertNotIn('unexpected-legacy-picker',[r[0] for r in self.calls()])
     def test_no_effects_after_effect_restores_original_output_and_palette_input(self):
         p=self.invoke('--effect','Negate');self.assertEqual(p.returncode,0,p.stderr);p=self.invoke('--effect','No Effects');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.state(),(self.original,self.original,str(self.current)));wallust=[r for r in self.calls() if r[0]=='wallust'];self.assertEqual(wallust[-1][-1],str(self.current))
 
