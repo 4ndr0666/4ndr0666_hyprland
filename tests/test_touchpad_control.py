@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 SCRIPT=Path(os.environ.get('TOUCHPAD_HELPER',str(ROOT/'config/hypr/scripts/TouchPad.sh')))
 PROFILE=ROOT/'config/hypr/UserConfigs/Laptops.lua'
 MODULE=ROOT/'config/hypr/configs/TouchpadControl.lua'
+BASH=shutil.which('bash')
 HARNESS=r'''
 local bindings={}
 local name=(os.getenv('FIXTURE_NAME') or 'fixture-pad'):gsub(' ','-')
@@ -72,7 +74,7 @@ class Touchpad(unittest.TestCase):
         p=self.bin/'hyprctl';p.write_text(PROVIDER);p.chmod(0o755)
         p=self.bin/'notify-send';p.write_text('#!/bin/sh\nexit 9\n');p.chmod(0o755)
     def invoke(self,*args,**env):
-        return subprocess.run(['bash',str(SCRIPT),*args],env={**self.env,**env},capture_output=True,text=True,timeout=9)
+        return subprocess.run([BASH,str(SCRIPT),*args],env={**self.env,**env},capture_output=True,text=True,timeout=9)
     def scenario(self,code,**env):
         p=self.root/'scenario.lua';p.write_text(code)
         return subprocess.run(['texlua',str(self.root/'harness.lua'),str(self.root/'Laptops.lua'),str(p),'scenario'],env={**self.env,**env},capture_output=True,text=True,timeout=5)
