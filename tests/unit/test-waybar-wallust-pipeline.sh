@@ -12,7 +12,7 @@ SWAYNC_STYLE="$ROOT/config/swaync/style.css"
 [[ -f "$WLOGOUT_STYLE" ]]
 [[ -f "$SWAYNC_STYLE" ]]
 
-grep -Fq 'if ! wallust run -s "$wallpaper_path"; then' "$WALLUST_SCRIPT"
+grep -Fq 'if ! timeout --kill-after=2s 120s wallust run -s "$wallpaper_path"; then' "$WALLUST_SCRIPT"
 grep -Fq '[ERROR] Wallust failed; consumers will not be reloaded.' "$WALLUST_SCRIPT"
 grep -Fq 'validate_target "$waybar_colors"' "$WALLUST_SCRIPT"
 grep -Fq 'validate_target "$rofi_colors"' "$WALLUST_SCRIPT"

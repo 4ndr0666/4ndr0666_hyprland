@@ -478,8 +478,8 @@ class WallpaperConsumers(unittest.TestCase):
             path = self.bin / name
             path.write_text(text)
             path.chmod(0o755)
-        for name, raw in [('.config/waybar/wallust/colors-waybar.css', '@define-color color0 #123456;\n'),
-                          ('.config/rofi/wallust/colors-rofi.rasi', 'color12: #123456;\nselected-normal-background: #000000;\nselected-normal-foreground: #ffffff;\n'),
+        for name, raw in [('.config/waybar/wallust/colors-waybar.css', ''.join('@define-color color%d #123456;\n' % i for i in range(16))),
+                          ('.config/rofi/wallust/colors-rofi.rasi', ''.join('color%d: #123456;\n' % i for i in range(16)) + 'selected-normal-background: #000000;\nselected-normal-foreground: #ffffff;\n'),
                           ('.config/kitty/kitty-themes/01-Wallust.conf', 'foreground #eeeeee\n'),
                           ('.config/hypr/wallust/wallust-hyprland.conf', '$color0 = rgb(123456)\n'),
                           ('.config/ghostty/wallust.conf', 'palette = 0:#123456\n')]:

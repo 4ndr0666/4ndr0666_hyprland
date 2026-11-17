@@ -29,6 +29,11 @@ elif name=='magick':
 elif name=='wallust':
  (home/'.config/waybar/wallust/colors-waybar.css').write_text(''.join('@define-color color%d #123456;\n'%i for i in range(16)) if not os.environ.get('BAD_PALETTE') else '@define-color color0 #123456;\n')
  (home/'.config/rofi/wallust/colors-rofi.rasi').write_text(''.join('color%d: #234567;\n'%i for i in range(16)))
+ if os.environ.get('PALETTE_FAULT')=='duplicate':
+  with (home/'.config/waybar/wallust/colors-waybar.css').open('a') as f:f.write('@define-color color0 #123456;\n')
+ if os.environ.get('PALETTE_FAULT')=='missing-rofi':(home/'.config/rofi/wallust/colors-rofi.rasi').write_text('color12: #123456;\n')
+ if os.environ.get('PALETTE_FAULT')=='unrendered':
+  with (home/'.config/rofi/wallust/colors-rofi.rasi').open('a') as f:f.write('other: {{unrendered}};\n')
 elif name in ['pidof','pkill','killall']:sys.exit(1)
 '''
 
@@ -96,6 +101,9 @@ class Wallpaper(unittest.TestCase):
         p=self.palette(str(other),BAD_PALETTE='1');self.assertEqual(p.returncode,1);self.assertEqual(self.current.read_bytes(),self.original);self.assertEqual(os.readlink(self.preview),str(self.current))
         p=self.palette('--preserve-original',str(other));self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.current.read_bytes(),self.original);self.assertEqual(os.readlink(self.preview),str(other))
         p=self.palette(str(other));self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.current.read_bytes(),b'new-image');self.assertEqual(list(self.current.parent.glob('.wallpaper-snapshot.*')),[])
+    def test_duplicate_missing_rofi_or_unrendered_palette_never_commits_or_refreshes(self):
+        for fault in ['duplicate','missing-rofi','unrendered']:
+            (self.home/'calls.jsonl').unlink(missing_ok=True);p=self.invoke('--effect','Negate',PALETTE_FAULT=fault);self.assertEqual(p.returncode,1,p.stderr);self.assertEqual(self.current.read_bytes(),self.original);self.assertEqual(os.readlink(self.preview),str(self.current));self.assertNotIn('refresh',[r[0] for r in self.calls()])
     def test_no_effects_after_effect_restores_original_output_and_palette_input(self):
         p=self.invoke('--effect','Negate');self.assertEqual(p.returncode,0,p.stderr);p=self.invoke('--effect','No Effects');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.state(),(self.original,self.original,str(self.current)));wallust=[r for r in self.calls() if r[0]=='wallust'];self.assertEqual(wallust[-1][-1],str(self.current))
 

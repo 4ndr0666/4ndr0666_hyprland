@@ -38,7 +38,7 @@ grep -Fq '"${AWWW_PARAMS[@]}"' "$RANDOM_WALLPAPER"
 ! grep -Fq 'WallustAwww.sh' "$REFRESH_NO_WAYBAR"
 
 # Generated consumer reload remains fail-closed at the canonical boundary.
-grep -Fq 'if ! wallust run -s "$wallpaper_path"; then' "$WALLUST_SCRIPT"
+grep -Fq 'if ! timeout --kill-after=2s 120s wallust run -s "$wallpaper_path"; then' "$WALLUST_SCRIPT"
 grep -Fq '[ERROR] Wallust failed; consumers will not be reloaded.' "$WALLUST_SCRIPT"
 grep -Fq 'validate_target "$waybar_colors"' "$WALLUST_SCRIPT"
 grep -Fq 'waybar-msg cmd reload' "$WALLUST_SCRIPT"
