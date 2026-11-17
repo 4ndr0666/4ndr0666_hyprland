@@ -24,7 +24,12 @@ mkdir -p "$tmp/home with spaces/.local/bin"
 ln -s "$tmp/bin/wofi_media.sh" "$tmp/home with spaces/.local/bin/wofi_media.sh"
 ln -s "$tmp/bin/4ndr0pac" "$tmp/home with spaces/.local/bin/4ndr0pac"
 for target in LF MPV wofi_media.sh 4ndr0pac; do
- export SELECTION="SUPER|Launch|$target"
+ case "$target" in
+ LF) export SELECTION=" F2|File Manager|LF" ;;
+ MPV) export SELECTION=" F10|Media Player|MPV" ;;
+ wofi_media.sh) export SELECTION=" SHIFT F10|Media Manager|wofi_media.sh" ;;
+ 4ndr0pac) export SELECTION=" SHIFT F8|Package Manager|4ndr0pac" ;;
+ esac
  HOME="$tmp/home with spaces" bash "$ROOT/config/hypr/scripts/KeyHints.sh"
  # Background launcher completes asynchronously; wait briefly for its capture.
  for attempt in {1..20}; do [[ -f "$CAPTURE" ]] && break; sleep 0.05; done

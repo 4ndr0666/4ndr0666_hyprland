@@ -3,22 +3,31 @@
 # GDK BACKEND. Force wayland for Hyprland compatibility
 BACKEND=wayland
 
-# Check if rofi or yad is running and kill them if they are
-if pidof rofi > /dev/null; then
-  pkill rofi
-fi
-
-if pidof yad > /dev/null; then
-  pkill yad
-fi
+# Dialogs from other invocations and sessions are left intact.
 
 # ==============================================================================
 # DATA PAYLOAD: Array implementation guarantees syntax integrity and prevents
 # line-continuation (\) breaking during copy/paste operations.
 # ==============================================================================
+# Keep other dialogs and sessions intact; only this invocation owns its UI.
+hint_scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../scripts" && pwd)"
+hint_backend="$hint_scripts/KeyHintActions.py"
+hint_context=''
+if [[ -r "$hint_backend" ]] && grep -Fq 'KEY_HINT_ACTIONS_V1' "$hint_backend"; then
+    hint_context=$(python3 "$hint_backend" --capture) || hint_context=''
+fi
+hint_action() {
+    [[ -n "$hint_context" ]] || { printf 'Key hints: original graphical context unavailable\n' >&2; return 1; }
+    printf '%s' "$hint_context" | python3 "$hint_backend" "$1"
+}
+hint_notify() {
+    command -v notify-send >/dev/null || return 0
+    timeout --kill-after=1 5 notify-send "$@" || :
+}
+
 declare -a KEYBINDS=(
 	" SHIFT K" "Search Keybinds" "(Rofi)"
-	" SHIFT N" "Notifications" "(SwayNC)"
+	"Menu" "Notifications" "(SwayNC)"
 	" A" "Desktop Overview" "(Quickshell)"
 	" SHIFT A" "Hyprland Animations" "(Rofi)"
 	" CTRL R" "Rofi Themes" "(Rofi)"
@@ -127,6 +136,19 @@ yad_output=$(GDK_BACKEND=$BACKEND yad \
 	--column="<span foreground='#98c379' weight='bold'>Target / Tool</span>" \
 	--timeout-indicator=bottom \
 	"${KEYBINDS[@]}")
+hint_status=$?
+case "$hint_status" in 0) ;; 1|252) exit 0 ;; *) printf 'Key hints: dialog failed (%s)\n' "$hint_status" >&2; exit "$hint_status" ;; esac
+[[ -n "$yad_output" ]] || exit 0
+selection=$yad_output
+[[ "$selection" != *$'\n'* && "$selection" != *$'\r'* ]] || { printf 'Key hints: invalid multiline selection\n' >&2; exit 1; }
+valid_selection=false
+for ((hint_row=0; hint_row<${#KEYBINDS[@]}; hint_row+=3)); do
+    expected_row="${KEYBINDS[hint_row]}|${KEYBINDS[hint_row+1]}|${KEYBINDS[hint_row+2]}"
+    if [[ "$selection" == "$expected_row" || "$selection" == "$expected_row|" ]]; then valid_selection=true; break; fi
+done
+"$valid_selection" || { printf 'Key hints: unrecognized selection; no action taken\n' >&2; exit 1; }
+[[ -n "${KEYBINDS[hint_row+1]}" ]] || exit 0
+
 
 # ==============================================================================
 # ACTIVE EXECUTION ROUTER (C2 LINK)
@@ -140,13 +162,14 @@ if [ -n "$yad_output" ]; then
 	selected_raw_cmd=$(echo "$yad_output" | awk -F'|' '{print $3}')
 
 	# Strip parentheses and excess whitespace from the target column to create a clean execution string
-	clean_cmd=$(echo "$selected_raw_cmd" | tr -d '()' | xargs)
+	clean_cmd=${selected_raw_cmd//[()]/}
+	read -r clean_cmd <<< "$clean_cmd"
 
 	# Nullify empty selections or aesthetic spacer rows
 	if [[ -n "$selected_key" && ! "$selected_key" =~ "---" && "$selected_key" != " " ]]; then
 
 		# Log the operation initiation
-		notify-send -u normal -a "4NDR0666OS" "Execution Sequence" "Target: $clean_cmd\nInitiated via: $selected_key"
+		hint_notify -u normal -a "4NDR0666OS" "Execution Sequence" "Target: $clean_cmd\nInitiated via: $selected_key"
 
 		# Execution Switch: Map the sanitized command string to actual system operations
 		case "$clean_cmd" in
@@ -199,13 +222,13 @@ if [ -n "$yad_output" ]; then
 			grim -g "$(slurp)" ~/Pictures/Screenshots/$(date +'%Y-%m-%d+%H:%M:%S').png &
 			;;
 		"wlogout")
-			wlogout -b 5 -c 0 -r 0 -m 400 &
+			"$hint_scripts/Wlogout.sh" &
 			;;
 		"Hyprlock")
-			hyprlock &
+			"$hint_scripts/LockScreen.sh" &
 			;;
 		"Immediate Exit")
-			hyprctl dispatch 'hl.dsp.exit()'
+			hint_action "hyprctl exit"
 			;;
 		"MPV")
 			mpv --player-operation-mode=pseudo-gui &
@@ -244,13 +267,13 @@ if [ -n "$yad_output" ]; then
 			;;
 		"")
 			# Handle layout/WM actions that have no explicit tool listed by copying keybind
-			echo -n "$selected_key" | wl-copy
-			notify-send -u low -a "4NDR0666OS" "Clipboard Injected" "Keybind $selected_key copied (No direct exec mapped)."
+			printf '%s' "$selected_key" | timeout --kill-after=1 5 wl-copy || exit $?
+			hint_notify -u low -a "4NDR0666OS" "Clipboard Injected" "Keybind $selected_key copied (No direct exec mapped)."
 			;;
 		*)
 			# Fallback for complex unmapped targets - Inject to clipboard
-			echo -n "$selected_key" | wl-copy
-			notify-send -u low -a "4NDR0666OS" "Clipboard Injected" "Target '$clean_cmd' lacks direct launch mapping."
+			printf '%s' "$selected_key" | timeout --kill-after=1 5 wl-copy || exit $?
+			hint_notify -u low -a "4NDR0666OS" "Clipboard Injected" "Target '$clean_cmd' lacks direct launch mapping."
 			;;
 		esac
 	fi

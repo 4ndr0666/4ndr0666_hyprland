@@ -71,6 +71,7 @@ TESTS=(
   tests/unit/test-wallpaper-effects-integration.sh
   tests/unit/test-wallpaper-picker.sh
   tests/unit/test-personal-picker-calc.sh
+  tests/unit/test-key-hints-chain.sh
   tests/unit/test-idle-session.sh
   tests/unit/test-idle-startup-update.sh
   tests/unit/test-waybar-native-idle.sh
