@@ -136,6 +136,13 @@ class Touchpad(unittest.TestCase):
         profile=self.root/'.config/hypr/UserConfigs/Laptops.lua';profile.write_bytes(b'x'*16385)
         p=self.invoke(CONFIGURED_DEVICE='');self.assertEqual(p.returncode,1,p.stderr);self.assertFalse(self.requested())
         profile.unlink();os.mkfifo(profile);p=self.invoke(CONFIGURED_DEVICE='');self.assertEqual(p.returncode,1,p.stderr);self.assertFalse(self.requested())
+    def test_explicit_override_remains_usable_without_a_profile(self):
+        (self.root/'.config/hypr/UserConfigs/Laptops.lua').unlink()
+        p=self.invoke('--disable',CONFIGURED_DEVICE='',TOUCHPAD_DEVICE='fixture-pad')
+        self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.requested(),['fixture-pad\tfalse'])
+    def test_missing_ipc_provider_retains_exit127(self):
+        (self.bin/'hyprctl').unlink();(self.bin/'python3').symlink_to('/usr/bin/python3')
+        p=self.invoke(PATH=str(self.bin));self.assertEqual(p.returncode,127,p.stderr);self.assertFalse(self.requested())
 
 
 if __name__=='__main__':unittest.main(verbosity=2)
