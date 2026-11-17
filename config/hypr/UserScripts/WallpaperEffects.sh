@@ -161,7 +161,12 @@ main() {
     fi
 
     notify-send -u normal -i "$iDIR/ja.png" "Applying:" "$choice effects" 2>/dev/null || true
-    tmp_output="$(mktemp "$(dirname -- "$wallpaper_output")/.wallpaper.XXXXXX.png")"
+    # Keep animated formats; converting every frame to PNG creates numbered
+    # outputs and can leave the staged file empty instead of preserving animation.
+    local format suffix=png
+    format="$(timeout --kill-after=2s 120s magick "${wallpaper_current}[0]" -format '%m' info:)"
+    case "$format" in GIF) suffix=gif ;; WEBP) suffix=webp ;; esac
+    tmp_output="$(mktemp "$(dirname -- "$wallpaper_output")/.wallpaper.XXXXXX.$suffix")"
     apply_effect "$choice" "$tmp_output"
     mv -f -- "$tmp_output" "$wallpaper_output"
     tmp_output=''

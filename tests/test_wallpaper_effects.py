@@ -24,7 +24,9 @@ if name=='hyprctl':print(json.dumps([dict(name='fixture-display',focused=True,di
 elif name=='rofi':print(os.environ.get('MENU_CHOICE','Blurred'));sys.exit(int(os.environ.get('MENU_EXIT','0')))
 elif name=='magick':
  if os.environ.get('REAL_MAGICK'):sys.exit(subprocess.run([os.environ['REAL_MAGICK'],*args],timeout=30).returncode)
- if args[-1]=='info:':print('15')
+ if args[-1]=='info:':
+  if '%m' in args:print('GIF' if Path(args[0].removesuffix('[0]')).read_bytes().startswith(b'GIF') else 'WEBP' if Path(args[0].removesuffix('[0]')).read_bytes().startswith(b'RIFF') else 'PNG')
+  else:print('15')
  else:shutil.copyfile(args[0],args[-1])
 elif name=='wallust':
  (home/'.config/waybar/wallust/colors-waybar.css').write_text(''.join('@define-color color%d #123456;\n'%i for i in range(16)) if not os.environ.get('BAD_PALETTE') else '@define-color color0 #123456;\n')
@@ -104,6 +106,15 @@ class Wallpaper(unittest.TestCase):
     def test_duplicate_missing_rofi_or_unrendered_palette_never_commits_or_refreshes(self):
         for fault in ['duplicate','missing-rofi','unrendered']:
             (self.home/'calls.jsonl').unlink(missing_ok=True);p=self.invoke('--effect','Negate',PALETTE_FAULT=fault);self.assertEqual(p.returncode,1,p.stderr);self.assertEqual(self.current.read_bytes(),self.original);self.assertEqual(os.readlink(self.preview),str(self.current));self.assertNotIn('refresh',[r[0] for r in self.calls()])
+    def test_animated_gif_and_webp_keep_frames_delay_and_reversible_original(self):
+        for extension in ['gif','webp']:
+            original=(ROOT/'tests/fixtures/wallpaper-effects'/('animated.'+extension)).read_bytes();self.current.write_bytes(original)
+            for choice in ['Negate','No Effects']:
+                p=self.invoke('--effect',choice);self.assertEqual(p.returncode,0,p.stdout+p.stderr);self.assertEqual(self.current.read_bytes(),original)
+                if self.env['REAL_MAGICK']:
+                    p=subprocess.run([self.env['REAL_MAGICK'],'identify','-format','%n %T ',str(self.output)],capture_output=True,text=True,timeout=5);self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.split(),['2','10','2','20'])
+                else:self.assertEqual(self.output.read_bytes(),original)
+            self.assertEqual(self.output.read_bytes(),original)
     def test_no_effects_after_effect_restores_original_output_and_palette_input(self):
         p=self.invoke('--effect','Negate');self.assertEqual(p.returncode,0,p.stderr);p=self.invoke('--effect','No Effects');self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(self.state(),(self.original,self.original,str(self.current)));wallust=[r for r in self.calls() if r[0]=='wallust'];self.assertEqual(wallust[-1][-1],str(self.current))
 
