@@ -3,11 +3,16 @@
 
 set -uo pipefail
 chars="${XDG_DATA_HOME:-$HOME/.local/share}/4ndr0666/chars"
-if [[ ! -r "$chars/emoji" || ! -r "$chars/font-awesome" ]]; then
+catalogs=()
+for catalog in "$chars"/*; do
+    [[ -f "$catalog" && -r "$catalog" ]] || continue
+    catalogs+=("$catalog")
+done
+if ((${#catalogs[@]} == 0)); then
     printf 'Unicode tables missing under %s\n' "$chars" >&2
     exit 1
 fi
-table=$(cut -d ';' -f1 -- "$chars/emoji" "$chars/font-awesome") || exit
+table=$(cut -d ';' -f1 -- "${catalogs[@]}" | awk 'NF && !seen[$0]++') || exit
 status=0
 choice=$(printf '%s\n' "$table" | rofi -dmenu -i -l 30 -p 'Unicode:' -no-custom) || status=$?
 if ((status == 1)); then exit 0; fi
