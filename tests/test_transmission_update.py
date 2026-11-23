@@ -107,7 +107,7 @@ class Receiver(unittest.TestCase):
         (self.bar/'ModulesCustom').write_text('{"custom/other":{"signal":7}}')
         before=self.files()
         self.assertEqual(self.invoke()[0],1)
-        self.assertIn('already allocated',self.error)
+        self.assertIn('already allocated',self.report()['diagnostic'])
         self.assertEqual(self.files(),before)
 
 
