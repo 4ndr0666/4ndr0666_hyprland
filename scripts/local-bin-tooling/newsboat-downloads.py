@@ -139,12 +139,12 @@ def read_queue(path):
     incomplete = bool(lines.pop())
     rows, rejected = [], []
     for number, line in enumerate(lines, 1):
-        if not line.strip():
+        fields = os.fsdecode(line).split(maxsplit=1)
+        if not fields:
             continue
         try:
             # Newsboat writes one literal URL followed by a quoted destination.
             # The URL can contain a literal apostrophe, so only parse quotes in the path.
-            fields = os.fsdecode(line).split(maxsplit=1)
             url = fields[0]
             enclosure_url(url)
             if len(fields) == 1:

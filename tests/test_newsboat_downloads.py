@@ -88,7 +88,7 @@ class Downloads(unittest.TestCase):
         self.assertEqual(len(self.commands('notify-send')),1)
 
     def test_partial_row_and_append_during_download_stay_in_producer_file(self):
-        first=b'https://example.invalid/a "one file.mp3"\n'
+        first=b'\xc2\xa0\nhttps://example.invalid/a "one file.mp3"\n'
         incomplete=b'https://example.invalid/b "two file.mp3"'
         self.queue.write_bytes(first + incomplete)
         result=self.entry('queueandnotify','--check')
