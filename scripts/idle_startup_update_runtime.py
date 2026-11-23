@@ -16,6 +16,7 @@ def select_idle_startup(metadata,config,home):
         key=before.get('sha256',before['kind'])
         if before['kind'] not in ['absent','file'] or key not in variants:raise ValueError('Unreviewed personal destination preserved: '+str(path))
         raw=base64.b64decode(variants[key],validate=True)
-        payload[name]=dict(data=variants[key],sha256=digest(raw),before=before,mode=before.get('mode',0o644))
+        creation_mode=metadata.get('creation_modes',{}).get(name,0o644)
+        payload[name]=dict(data=variants[key],sha256=digest(raw),before=before,mode=before.get('mode',creation_mode))
     raw=json.dumps(payload,sort_keys=True,separators=(',',':')).encode()
     return {**config,'aliases':{},'anchors':anchors,'host':socket.gethostname(),'uid':os.getuid(),'machine':platform.machine(),'payload':base64.b64encode(raw).decode(),'payload_sha256':digest(raw)}

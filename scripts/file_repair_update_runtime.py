@@ -15,7 +15,10 @@ def repair_source(path):
 def file_repair_select(data,config,home):
     selected=select_idle_startup(data['metadata'],config,home)
     for name in data['metadata']['files']:
-        if (data['metadata'].get('executable') or name in data['metadata'].get('executable_paths',[])) and not identity(home/name).get('mode',0)&0o100:raise ValueError('Non-executable user script preserved: '+name)
+        if data['metadata'].get('executable') or name in data['metadata'].get('executable_paths',[]):
+            observed=identity(home/name)
+            mode=data['metadata'].get('creation_modes',{}).get(name,0) if observed['kind']=='absent' else observed.get('mode',0)
+            if not mode&0o100:raise ValueError('Non-executable user script preserved: '+name)
     for name in data['metadata']['protected']:
         parents(home,home/name);selected['anchors'][name]=identity(home/name)
     data['_selected']=selected

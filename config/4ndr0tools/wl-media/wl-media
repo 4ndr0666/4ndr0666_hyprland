@@ -9,10 +9,7 @@ set -euo pipefail
 # No CLI flags — fully menu-driven via wofi.
 #
 # Menu entries (mode prompt):
-#  Play Entire Directory               flat find, shuffled, looping
-#  Play Entire Directory (Recursive)   deep find, shuffled, looping
-#  Play Images Only (Slideshow)        flat find, images, sorted, looping
-#  Play Recent                         GTK xbel, 150 most-recent, shuffled
+#  Play Entire Directory               recursive scan, shuffled, looping
 #  Browse Files                        navigate subdirs → pick file →
 #                                        Play Now | Queue in mpv
 #
@@ -25,11 +22,11 @@ set -euo pipefail
 PLAYLIST_DIR="$HOME/.config/mpv/playlists"
 MEDIA_SCRIPT_ROOT="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 IPC_HELPER="$MEDIA_SCRIPT_ROOT/media_ipc.py"
-mkdir -p "$PLAYLIST_DIR"
 
 # Centralized Regex for Media (DRY)
 MEDIA_REGEX='\.(mp4|mkv|avi|mov|m4v|webm|gif|3gp|flv|ts|webp|wmv|mpg|mpeg)$'
 
+if ! declare -p MEDIA_DIRS >/dev/null 2>&1; then
 MEDIA_DIRS=(
     "/s4/s4Downloads"
     "$HOME/Downloads"
@@ -48,29 +45,59 @@ MEDIA_DIRS=(
     "/23.1/Thecloud"
     "/s3/home/andro"
 )
+fi
+if [[ -f "$MEDIA_SCRIPT_ROOT/migrated-directories" ]]; then
+    while IFS= read -r directory || [[ -n "$directory" ]]; do
+        case "$directory" in
+            '$HOME/'*) directory="$HOME/${directory#*/}" ;;
+            /*) ;;
+            *) continue ;;
+        esac
+        MEDIA_DIRS+=("$directory")
+    done < "$MEDIA_SCRIPT_ROOT/migrated-directories"
+fi
 
 # ==============================================================================
 # 2. Dependency Check
 # ==============================================================================
-for cmd in wofi python3 mpv; do
-    if ! command -v "$cmd" >/dev/null 2>&1; then
-        notify-send "[Error]" "Missing dependency: $cmd"
-        exit 1
-    fi
-done
+MEDIA_ENTRY=${WL_MEDIA_ENTRY:-${0##*/}}
+if [[ "$MEDIA_ENTRY" == dmenumedia ]] && command -v dmenu >/dev/null 2>&1; then
+    MEDIA_MENU=dmenu
+elif command -v wofi >/dev/null 2>&1; then
+    MEDIA_MENU=wofi
+else
+    MEDIA_MENU=dmenu
+fi
 
 # ==============================================================================
 # 3. Core UI / Validation
 # ==============================================================================
+media_notify() {
+    if command -v notify-send >/dev/null 2>&1; then
+        timeout --kill-after=1 5 notify-send -- "$@" || :
+    fi
+}
+
 wofi_prompt() {
-    wofi --dmenu --prompt "$1" --width 500 --lines 15 --columns 1 || true
+    local rc=0
+    local output
+    if [[ "$MEDIA_MENU" == dmenu ]]; then
+        output=$(dmenu -i -l 10 -p "$1") || rc=$?
+    else
+        output=$(wofi --dmenu --prompt "$1" --width 500 --lines 15 --columns 1) || rc=$?
+    fi
+    if ((rc == 0)); then printf '%s' "$output"; fi
+    if ((rc > 1)); then
+        printf 'Media menu failed (exit %s).\n' "$rc" >&2
+        return "$rc"
+    fi
 }
 
 validate_directory() {
     if [[ -d "$1" ]]; then
         return 0
     else
-        notify-send "[Error]" "Invalid directory: $1"
+        media_notify "Media browser" "Invalid directory: $1"
         return 1
     fi
 }
@@ -80,8 +107,10 @@ validate_directory() {
 # ==============================================================================
 play_media() {
     local media="$1"
-    mpv "$media" >/dev/null 2>&1 &
-    notify-send "Playing: $(basename "$media")"
+    local -a args=()
+    [[ "$MEDIA_ENTRY" != wofi_media.sh ]] || args+=(--profile=playdir)
+    mpv "${args[@]}" -- "$media" </dev/null &
+    media_notify "Opening media" "${media##*/}"
 }
 
 queue_media() {
@@ -89,20 +118,20 @@ queue_media() {
 
     local socket_output selected_socket
     if ! socket_output=$(python3 "$IPC_HELPER" list); then
-        notify-send "[Error]" "Could not inspect mpv IPC endpoints."
+        media_notify "Media browser" "Could not inspect mpv IPC endpoints."
         return 1
     fi
     if [[ -z "$socket_output" ]]; then
-        notify-send "[Error]" "No accessible mpv IPC endpoint found for this user."
+        media_notify "Media browser" "No accessible mpv IPC endpoint found for this user."
         return 1
     fi
     # Keep the complete path, including nested runtime directories and spaces.
     selected_socket=$(printf '%s\n' "$socket_output" | wofi_prompt "Select mpv instance to queue:")
     [[ -n "$selected_socket" ]] || return 0
     if python3 "$IPC_HELPER" queue "$selected_socket" "$media"; then
-        notify-send "Queued media in mpv instance: $selected_socket"
+        media_notify "Queued media" "$selected_socket"
     else
-        notify-send "[Error]" "Queue could not be confirmed; inspect mpv before retrying."
+        media_notify "Media browser" "Queue could not be confirmed; inspect mpv before retrying."
         return 1
     fi
 }
@@ -110,10 +139,10 @@ queue_media() {
 play_playlist() {
     local playlist="$1"
     if [[ -s "$playlist" ]]; then
-        mpv --shuffle --playlist="$playlist" --loop-playlist=inf 2>&1
-        notify-send "Playing playlist: $(basename "$playlist")"
+        media_notify "Opening playlist" "${playlist##*/}"
+        mpv --shuffle --playlist="$playlist" --loop-playlist=inf
     else
-        notify-send "[Error]" "Playlist empty or invalid: $(basename "$playlist")"
+        media_notify "Media browser" "Playlist empty or invalid: ${playlist##*/}"
     fi
 }
 
@@ -121,7 +150,9 @@ play_playlist() {
 # 5. Playlist Generation
 # ==============================================================================
 generate_and_play_playlist() (
-    local dir="$1"
+    local dir
+    dir=$(realpath -e -- "$1") || return
+    mkdir -p -- "$PLAYLIST_DIR" || return
     local dir_name
     dir_name=$(basename "$dir")
 
@@ -131,27 +162,34 @@ generate_and_play_playlist() (
     # A fixed name per dir is correct: the playlist reflects the current dir state,
     # not a historical record of prior invocations.
     local directory_id
-    directory_id=$(printf '%s' "$(realpath -- "$dir")" | sha256sum)
+    directory_id=$(printf '%s' "$dir" | sha256sum)
     directory_id=${directory_id%% *}
     local playlist_file="${PLAYLIST_DIR}/${dir_name}_${directory_id:0:16}_playlist.m3u8"
-    local playlist_tmp
+    local playlist_tmp scan_tmp file
+    umask 077
     playlist_tmp=$(mktemp "$PLAYLIST_DIR/.playlist.XXXXXX")
-    trap 'rm -f -- "$playlist_tmp"' EXIT
+    scan_tmp=$(mktemp "$PLAYLIST_DIR/.scan.XXXXXX") || { rm -f -- "$playlist_tmp"; return 1; }
+    trap 'rm -f -- "$playlist_tmp" "$scan_tmp"' EXIT
 
     # Write the playlist. find | grep | sort -V produces a deterministic file;
     # mpv --shuffle (in play_playlist) randomises playback order in memory.
-    if ! find "$dir" -regextype posix-extended -type f -iregex ".*$MEDIA_REGEX" | sort -V > "$playlist_tmp"; then
-        notify-send "[Error]" "Could not scan media directory; previous playlist preserved."
+    if ! find "$dir" -regextype posix-extended -type f -iregex ".*$MEDIA_REGEX" -print0 | sort -z -V > "$scan_tmp"; then
+        media_notify "Media browser" "Could not scan media directory; previous playlist preserved."
         return 1
     fi
-    mv -T -- "$playlist_tmp" "$playlist_file"
-
-    if [[ -s "$playlist_file" ]]; then
-        play_playlist "$playlist_file"
-    else
-        notify-send "[Error]" "No media found in: $dir"
-        rm -f "$playlist_file"
+    while IFS= read -r -d '' file; do
+        if [[ "$file" == *$'\n'* || "$file" == *$'\r'* ]]; then
+            media_notify "Media browser" "This directory has a filename with a line break. Use Browse Files for that file."
+            return 1
+        fi
+        printf '%s\n' "$file" || return
+    done < "$scan_tmp" > "$playlist_tmp"
+    if [[ ! -s "$playlist_tmp" ]]; then
+        media_notify "No media found" "$dir"
+        return 0
     fi
+    mv -T -- "$playlist_tmp" "$playlist_file"
+    play_playlist "$playlist_file"
 )
 
 # ==============================================================================
@@ -162,63 +200,57 @@ browse_media() {
     local history=("$current_dir")
 
     while true; do
-        local subdirs
-        local media_files
-        # menu_items is an array. Each element is one entry.
-        # We build the array and pipe via printf '%s\n' to avoid echo -e,
-        # which would interpret \n, \t, and \\ sequences inside filenames —
-        # mangling paths and producing phantom entries in wofi.
-        local -a menu_items=()
-
-        subdirs=$(find "$current_dir" -mindepth 1 -maxdepth 4 -type d 2>/dev/null | sort)
-        media_files=$(find "$current_dir" -mindepth 1 -maxdepth 1 -type f 2>/dev/null \
-            | grep -iE "$MEDIA_REGEX" | sort -V || true)
-
-        while IFS= read -r d; do
-            [[ -n "$d" ]] && menu_items+=("$d")
-        done <<< "$subdirs"
-
-        while IFS= read -r f; do
-            [[ -n "$f" ]] && menu_items+=("$f")
-        done <<< "$media_files"
-
-        if [[ "${#menu_items[@]}" -eq 0 ]]; then
-            local empty_choice
-            empty_choice=$(printf '%s\n' "Back" "Exit" | wofi_prompt "No media in $(basename "$current_dir")")
-            if [[ "$empty_choice" == "Back" && "${#history[@]}" -gt 1 ]]; then
-                unset 'history[${#history[@]}-1]'
-                current_dir="${history[-1]}"
-                continue
-            else
-                return
-            fi
+        local listing path shown index selection selected_path
+        local -a paths=() menu_items=()
+        listing=$(mktemp) || return
+        if ! find "$current_dir" -mindepth 1 -maxdepth 4 -type d -print0 | sort -z > "$listing"; then
+            rm -f -- "$listing"
+            return 1
         fi
-
+        if ! find "$current_dir" -mindepth 1 -maxdepth 1 -regextype posix-extended -type f -iregex ".*$MEDIA_REGEX" -print0 | sort -z -V >> "$listing"; then
+            rm -f -- "$listing"
+            return 1
+        fi
+        mapfile -d '' -t paths < "$listing"
+        rm -f -- "$listing"
+        for index in "${!paths[@]}"; do
+            path="${paths[index]}"
+            shown="${path#"$current_dir"/}"
+            if [[ "$shown" == *[[:cntrl:]]* ]]; then printf -v shown '%q' "$shown"; fi
+            menu_items+=("$((index + 1)). $shown")
+        done
         [[ "${#history[@]}" -gt 1 ]] && menu_items+=("Back")
         menu_items+=("Exit")
-
-        local selection
-        selection=$(printf '%s\n' "${menu_items[@]}" | wofi_prompt "Browse: $(basename "$current_dir")")
+        selection=$(printf '%s\n' "${menu_items[@]}" | wofi_prompt "Browse: ${current_dir##*/}") || return
 
         if [[ -z "$selection" || "$selection" == "Exit" ]]; then
             return
-        elif [[ "$selection" == "Back" ]]; then
+        elif [[ "$selection" == "Back" && "${#history[@]}" -gt 1 ]]; then
             unset 'history[${#history[@]}-1]'
             current_dir="${history[-1]}"
-        elif [[ -d "$selection" ]]; then
-            current_dir="$selection"
+            continue
+        fi
+        selected_path=''
+        for index in "${!paths[@]}"; do
+            if [[ "${menu_items[index]}" == "$selection" ]]; then
+                selected_path="${paths[index]}"
+                break
+            fi
+        done
+        if [[ -d "$selected_path" ]]; then
+            current_dir="$selected_path"
             history+=("$current_dir")
-        elif [[ -f "$selection" ]]; then
+        elif [[ -f "$selected_path" ]]; then
             local action
             action=$(printf '%s\n' "Play Now" "Queue in mpv" "Back" \
-                | wofi_prompt "Action for $(basename "$selection"):")
+                | wofi_prompt "Media action:") || return
             case "$action" in
-                "Play Now")     play_media "$selection"; break ;;
-                "Queue in mpv") queue_media "$selection" ;;
+                "Play Now")     play_media "$selected_path"; break ;;
+                "Queue in mpv") queue_media "$selected_path" || return ;;
                 "Back")         ;;
             esac
         else
-            notify-send "[Error]" "Invalid selection."
+            media_notify "Media browser" "Select an existing menu row."
         fi
     done
 }
@@ -227,37 +259,52 @@ browse_media() {
 # 7. Main Loop
 # ==============================================================================
 main() {
+    local cmd
+    for cmd in "$MEDIA_MENU" python3 mpv; do
+        if ! command -v "$cmd" >/dev/null 2>&1; then
+            printf 'Media browser needs %s.\n' "$cmd" >&2
+            media_notify "Media browser" "Missing dependency: $cmd"
+            return 127
+        fi
+    done
     while true; do
         # Pre-filter MEDIA_DIRS to only directories that currently exist.
         # Listing dead mounts (/sto2, /23.1, /s3/home/andro, etc.) in the menu
         # forces the user to select them, see an error notification, and retry.
         # Filtering here produces a clean menu of only actionable paths.
         local -a available_dirs=()
+        local d
+        local -A shown_dirs=()
         for d in "${MEDIA_DIRS[@]}"; do
-            [[ -d "$d" ]] && available_dirs+=("$d")
+            if [[ -n "$d" && -z "${shown_dirs[$d]:-}" && -d "$d" ]]; then
+                shown_dirs["$d"]=1
+                available_dirs+=("$d")
+            fi
         done
 
         local -a main_menu_items=("${available_dirs[@]}" "Type a directory..." "Exit")
 
-        local dir_choice
+        local dir_choice typed_dir
         dir_choice=$(printf '%s\n' "${main_menu_items[@]}" | wofi_prompt "Select a media directory:")
 
         if [[ -z "$dir_choice" || "$dir_choice" == "Exit" ]]; then
             exit 0
         elif [[ "$dir_choice" == "Type a directory..." ]]; then
-            local typed_dir
             typed_dir=$(printf '' | wofi_prompt "Enter a directory path:")
 
             [[ -z "$typed_dir" ]] && continue
 
             # Expand leading ~ to $HOME.
-            typed_dir="${typed_dir/#\~/$HOME}"
+            if [[ "$typed_dir" == '~' || "$typed_dir" == '~/'* ]]; then
+                typed_dir="$HOME${typed_dir:1}"
+            fi
             validate_directory "$typed_dir" || continue
             dir_choice="$typed_dir"
         else
             validate_directory "$dir_choice" || continue
         fi
 
+        dir_choice=$(realpath -e -- "$dir_choice") || return
         local mode_choice
         mode_choice=$(printf '%s\n' "Play Entire Directory" "Browse Files" "Exit" \
             | wofi_prompt "Mode for $(basename "$dir_choice"):")
@@ -268,7 +315,7 @@ main() {
                 break
                 ;;
             "Browse Files")
-                browse_media "$dir_choice"
+                browse_media "$dir_choice" || return
                 ;;
             "Exit"|"")
                 exit 0

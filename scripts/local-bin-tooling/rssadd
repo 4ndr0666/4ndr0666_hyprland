@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Append HTTP(S) feeds to the existing Newsboat URL list."""
+
+import fcntl
+from html.parser import HTMLParser
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+from urllib.parse import unquote_to_bytes, urljoin, urlsplit
+
+
+LIMIT = 4 * 1024 * 1024
+
+
+def web_url(value):
+    if not value or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+        return parts.scheme in ('http', 'https') and bool(parts.hostname) and port != 0
+    except ValueError:
+        return False
+
+
+class Feeds(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.base = ''
+        self.refs = []
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        href = attrs.get('href') or ''
+        if tag == 'base' and web_url(href) and not self.base:
+            self.base = href
+        if tag.split(':')[-1] != 'link' or not href:
+            return
+        relations = (attrs.get('rel') or '').casefold().split()
+        kind = (attrs.get('type') or '').split(';', 1)[0].strip().casefold()
+        if 'self' in relations or kind in ('application/rss+xml', 'application/atom+xml', 'application/rdf+xml'):
+            self.refs.append(href)
+
+
+def resolve_feed(value):
+    if web_url(value):
+        return value
+    parts = urlsplit(value)
+    if parts.scheme:
+        if parts.scheme != 'file' or parts.netloc not in ('', 'localhost'):
+            raise ValueError('Expected an HTTP(S) URL or a local feed descriptor')
+        value = os.fsdecode(unquote_to_bytes(parts.path))
+    path = Path(value)
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError('Feed descriptor must be a regular file')
+        data = stream.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError('Feed descriptor exceeds 4 MiB')
+    parsed = Feeds()
+    parsed.feed(data.decode('utf-8-sig'))
+    parsed.close()
+    for href in parsed.refs:
+        candidate = urljoin(parsed.base, href)
+        if web_url(candidate):
+            return candidate
+    raise ValueError('Could not find an HTTP(S) self or feed link in the descriptor')
+
+
+def add_feeds(path, urls):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Follow a configured dotfile link, but only edit a regular file we own.
+    target = path.resolve()
+    fd = os.open(target, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, 'r+b', buffering=0) as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise ValueError('Newsboat URL list must be a regular file owned by you')
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        raw = stream.read(LIMIT + 1)
+        if len(raw) > LIMIT:
+            raise ValueError('Newsboat URL list exceeds 4 MiB')
+        seen = {row.split()[0] for row in raw.splitlines() if row.split()}
+        new = []
+        for url in urls:
+            encoded = url.encode('utf-8')
+            if encoded not in seen:
+                seen.add(encoded)
+                new.append(encoded)
+        if not new:
+            return 0
+        if path.resolve() != target or not os.path.samestat(info, target.lstat()):
+            raise ValueError('Newsboat URL list changed before append')
+        data = (b'\n' if raw and not raw.endswith(b'\n') else b'') + b'\n'.join(new) + b'\n'
+        if len(raw) + len(data) > LIMIT:
+            raise ValueError('New feeds would exceed 4 MiB')
+        pending = memoryview(data)
+        while pending:
+            pending = pending[stream.write(pending):]
+        return len(new)
+
+
+def notify(text):
+    print(text)
+    try:
+        subprocess.run(['notify-send', 'RSS feeds', text], timeout=3, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def main(argv):
+    if not argv or argv in (['--help'], ['-h']):
+        print('Usage: rssadd URL_OR_FEED_DESCRIPTOR [...]')
+        return 0 if argv else 2
+    try:
+        urls = [resolve_feed(value) for value in argv]
+        config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+        count = add_feeds(config / 'newsboat/urls', urls)
+    except (OSError, ValueError) as exc:
+        print(f'rssadd: {exc}', file=sys.stderr)
+        return 1
+    notify(f'Added {count} feed(s).' if count else 'These feeds are already present.')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv[1:]))

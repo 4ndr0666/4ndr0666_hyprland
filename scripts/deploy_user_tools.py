@@ -17,7 +17,8 @@ import sys
 
 TOOLS = {'4ndr0pac': ('4ndr0pac', '4ndr0pac'),
          'wl-media': ('wl-media', 'wl-media'),
-         'wofi_media.sh': ('wl-media', 'wl-media')}
+         'wofi_media.sh': ('wl-media', 'wl-media'),
+         'dmenumedia': ('wl-media', 'wl-media')}
 
 
 def real_directory(path):
