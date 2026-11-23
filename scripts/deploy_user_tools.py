@@ -18,7 +18,9 @@ import sys
 TOOLS = {'4ndr0pac': ('4ndr0pac', '4ndr0pac'),
          'wl-media': ('wl-media', 'wl-media'),
          'wofi_media.sh': ('wl-media', 'wl-media'),
-         'dmenumedia': ('wl-media', 'wl-media')}
+         'dmenumedia': ('wl-media', 'wl-media'),
+         'mounter': ('bashmount', 'launch.py'),
+         'unmounter': ('bashmount', 'launch.py')}
 
 
 def real_directory(path):
@@ -36,11 +38,11 @@ def deploy(home):
     root = home / '.config' / '4ndr0tools'
     bindir = home / '.local' / 'bin'
     # The copy workflow owns this layout. Follow no user-supplied directory link.
-    for parent in [home / '.config', root, root / '4ndr0pac', root / 'wl-media', home / '.local', bindir]:
+    for parent in [home / '.config', root, root / '4ndr0pac', root / 'wl-media', root / 'bashmount', home / '.local', bindir]:
         real_directory(parent)
     frontend = root / '4ndr0pac' / '4ndr0pac'
-    python_files = [frontend, root / '4ndr0pac' / 'rollback_plan.py', root / '4ndr0pac' / 'repository_setup.py', root / 'wl-media' / 'media_ipc.py']
-    shell_files = [root / '4ndr0pac' / '4ndr0pac.sh', root / 'wl-media' / 'wl-media']
+    python_files = [frontend, root / '4ndr0pac' / 'rollback_plan.py', root / '4ndr0pac' / 'repository_setup.py', root / 'wl-media' / 'media_ipc.py', root / 'bashmount' / 'launch.py']
+    shell_files = [root / '4ndr0pac' / '4ndr0pac.sh', root / 'wl-media' / 'wl-media', root / 'bashmount' / 'bashmount']
     for path in python_files:
         regular(path)
         ast.parse(path.read_bytes(), filename=str(path))
