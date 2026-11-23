@@ -74,6 +74,7 @@ TESTS=(
   tests/unit/test-key-hints-chain.sh
   tests/unit/test-rofibeats.sh
   tests/unit/test-local-bin-update.sh
+  tests/unit/test-us-keyboard-preference.sh
   tests/unit/test-idle-session.sh
   tests/unit/test-idle-startup-update.sh
   tests/unit/test-waybar-native-idle.sh
