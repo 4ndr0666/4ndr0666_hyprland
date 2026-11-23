@@ -79,6 +79,7 @@ TESTS=(
   tests/unit/test-bashmount-integration.sh
   tests/unit/test-transmission-integration.sh
   tests/unit/test-stig-compat.sh
+  tests/unit/test-link-dispatch.sh
   tests/unit/test-idle-session.sh
   tests/unit/test-idle-startup-update.sh
   tests/unit/test-waybar-native-idle.sh
