@@ -59,10 +59,10 @@ class Transmission(unittest.TestCase):
             remote.assert_called_once_with('--exit')
 
     def test_stig_reuses_terminal_and_gui_launch_preserves_terminal_flags(self):
-        with mock.patch.object(m.shutil,'which',side_effect=lambda x:'/bin/'+x),              mock.patch.object(sys.stdin,'isatty',return_value=True),mock.patch.object(sys.stdout,'isatty',return_value=True),              mock.patch.object(m,'ensure'),mock.patch.object(m.os,'execvp') as execute:
+        with mock.patch.object(m,'stig_command',return_value=['/bin/stig']),              mock.patch.object(sys.stdin,'isatty',return_value=True),mock.patch.object(sys.stdout,'isatty',return_value=True),              mock.patch.object(m,'ensure'),mock.patch.object(m.os,'execvp') as execute:
             m.ui()
-            execute.assert_called_once_with('stig',['stig'])
-        with mock.patch.dict(os.environ,{'TERMINAL':"kitty --class 'torrent ui'"}),              mock.patch.object(m.shutil,'which',side_effect=lambda x:'/bin/'+x),              mock.patch.object(sys.stdin,'isatty',return_value=False),              mock.patch.object(m.os,'execvp',side_effect=SystemExit) as execute:
+            execute.assert_called_once_with('/bin/stig',['/bin/stig'])
+        with mock.patch.dict(os.environ,{'TERMINAL':"kitty --class 'torrent ui'"}), mock.patch.object(m,'stig_command',return_value=['/bin/stig']),              mock.patch.object(m.shutil,'which',side_effect=lambda x:'/bin/'+x),              mock.patch.object(sys.stdin,'isatty',return_value=False),              mock.patch.object(m.os,'execvp',side_effect=SystemExit) as execute:
             with self.assertRaises(SystemExit):
                 m.ui()
             self.assertEqual(execute.call_args.args[1][:4],['kitty','--class','torrent ui','-e'])

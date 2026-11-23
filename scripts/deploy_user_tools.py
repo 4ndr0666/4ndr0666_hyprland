@@ -47,7 +47,7 @@ def deploy(home):
     frontend = root / '4ndr0pac' / '4ndr0pac'
     python_files = [frontend, root / '4ndr0pac' / 'rollback_plan.py', root / '4ndr0pac' / 'repository_setup.py', root / 'wl-media' / 'media_ipc.py', root / 'bashmount' / 'launch.py']
     shell_files = [root / '4ndr0pac' / '4ndr0pac.sh', root / 'wl-media' / 'wl-media', root / 'bashmount' / 'bashmount']
-    python_files += [root / 'transmission' / name for name in ('manager.py',)]
+    python_files += [root / 'transmission' / name for name in ('manager.py', 'stig_compat.py')]
     shell_files += [root / 'transmission' / name for name in ('transadd', 'td-toggle', 'torwrap', 'peertubetorrent')]
     for path in python_files:
         regular(path)

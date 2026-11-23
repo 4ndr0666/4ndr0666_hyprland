@@ -192,15 +192,30 @@ def terminal():
     return prefix+sep
 
 
-def ui():
-    if not shutil.which('stig'):
+def stig_command():
+    installed=shutil.which('stig')
+    if not installed:
         raise ValueError('stig is unavailable')
+    with open(installed,'rb') as script:
+        first=script.readline(4096)
+    if first.startswith(b'#!'):
+        words=shlex.split(os.fsdecode(first[2:]).strip())
+        interpreter=Path(words[0]).name if words else ''
+        python=interpreter.startswith('python') or (
+            interpreter=='env' and len(words)==2 and words[1].startswith('python'))
+        if python:
+            return [*words,str(ROOT/'stig_compat.py'),installed]
+    return [installed]
+
+
+def ui():
+    argv=stig_command()
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         argv=terminal()+[sys.executable,str(ROOT/'manager.py'),'ui']
         os.execvp(argv[0],argv)
     with lifecycle():
         ensure()
-    os.execvp('stig',['stig'])
+    os.execvp(argv[0],argv)
 
 
 def waybar():
