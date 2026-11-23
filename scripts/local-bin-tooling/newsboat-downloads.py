@@ -162,11 +162,21 @@ def read_queue(path):
 
 
 def submit(*arguments):
-    spooler = shutil.which('tsp') or shutil.which('ts')
+    spooler = shutil.which('tsp')
+    if not spooler and (alternate := shutil.which('ts')):
+        # Moreutils also installs ts. Its timestamp filter is not a job queue.
+        try:
+            version = subprocess.run([alternate, '-V'], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     timeout=3, check=False)
+            if version.returncode == 0 and b'task spooler' in version.stdout.lower():
+                spooler = alternate
+        except subprocess.TimeoutExpired:
+            pass
     if not spooler:
         raise ValueError('Task spooler is unavailable (tsp or ts)')
     job = subprocess.run([spooler, sys.executable, str(SCRIPT), *arguments],
-                         stdout=subprocess.PIPE, text=True, check=False)
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=False)
     identifier = job.stdout.strip()
     if job.returncode or not re.fullmatch(r'[0-9]+', identifier, re.ASCII):
         raise ValueError('Task spooler did not confirm a job ID')

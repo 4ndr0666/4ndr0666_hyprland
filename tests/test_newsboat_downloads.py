@@ -177,6 +177,22 @@ class Downloads(unittest.TestCase):
             watcher.terminate()
             watcher.communicate(timeout=5)
 
+    def test_alternate_ts_must_identify_itself_as_task_spooler(self):
+        (self.bin/'tsp').unlink()
+        self.env['PATH'] = str(self.bin)
+        python = self.bin/'python3'
+        python.symlink_to(sys.executable)
+        self.queue.write_bytes(b'https://example.invalid/show "show.mp3"\n')
+        self.fake('ts','record(sys.argv[1:]); print("moreutils ts")')
+        rc = self.entry('queueandnotify')
+        self.assertEqual(rc.returncode,1,rc.stderr)
+        self.assertEqual(self.commands('ts'),[['-V']])
+        self.assertEqual(self.states(),[('pending',)])
+        self.fake('ts','record(sys.argv[1:]); print("Task Spooler v1.0.3" if sys.argv[1:] == ["-V"] else "29")')
+        rc = self.entry('queueandnotify')
+        self.assertEqual(rc.returncode,0,rc.stderr)
+        self.assertEqual(self.commands('ts')[-1][-1],'drain')
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
