@@ -88,7 +88,8 @@ class Dispatch(unittest.TestCase):
 
     def test_auto_routes_ignore_query_case_and_do_not_match_host_substrings(self):
         scenarios=[('https://example.invalid/A.PDF?token=x','zathura'),
-                   ('https://youtu.be/clip','mpv'),('https://youtube.com.evil.invalid/watch','browser'),
+                   ('https://youtu.be/clip','mpv'),('https://youtube.com/','browser'),
+                   ('https://www.youtube.com/watch?v=1','mpv'),('https://youtube.com.evil.invalid/watch','browser'),
                    ('https://example.invalid/A.OPUS?source=x','qndl')]
         with mock.patch.object(mod,'dispatch') as invoke:
             for feed,provider in scenarios:

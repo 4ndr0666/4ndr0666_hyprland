@@ -128,13 +128,15 @@ def wallpaper_copy(path):
         info = parent.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
             raise ValueError('Wallpaper cache must be an owner-controlled directory')
-    with path.open('rb') as stream:
-        digest = file_digest(stream)
-    target = folder/(digest+path.suffix)
     with tempfile.NamedTemporaryFile(prefix='.incoming-', dir=folder) as stream:
+        hasher = hashlib.sha256()
         with path.open('rb') as source:
-            shutil.copyfileobj(source, stream)
+            for chunk in iter(lambda: source.read(65536), b''):
+                stream.write(chunk)
+                hasher.update(chunk)
         stream.flush()
+        digest = hasher.hexdigest()
+        target = folder/(digest+path.suffix)
         try:
             os.link(stream.name, target)
         except FileExistsError:
@@ -153,7 +155,10 @@ def automatic(feed):
     parsed = urlsplit(feed)
     suffix = (local if local else Path(unquote(parsed.path))).suffix.lower()
     host = (parsed.hostname or '').lower()
-    if suffix in VIDEO or any(host == domain or host.endswith('.'+domain) for domain in MEDIA_HOSTS):
+    media_host = next((domain for domain in MEDIA_HOSTS if host == domain or host.endswith('.'+domain)), None)
+    if media_host == 'youtube.com' and not parsed.path.startswith(('/watch', '/playlist', '/shorts')):
+        media_host = None
+    if suffix in VIDEO or media_host:
         return 'mpv', str(local) if local else feed
     if suffix in IMAGE:
         return 'nsxiv', feed
@@ -243,7 +248,7 @@ def main():
         return 0
     except KeyboardInterrupt:
         return 130
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, UnicodeError, subprocess.SubprocessError) as error:
         print(f'Link dispatch stopped: {error}', file=sys.stderr)
         return 1
 
