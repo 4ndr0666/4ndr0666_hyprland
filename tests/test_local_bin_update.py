@@ -36,6 +36,7 @@ class Receiver(unittest.TestCase):
         bin_path=self.home/builder.BIN
         bin_path.mkdir(parents=True)
         fixture=Path(os.environ['LOCAL_BIN_NATIVE_FIXTURE'])
+        self.assertEqual(set(builder.KNOWN_BIN_NAMES), {item.name for item in fixture.iterdir()})
         for name in builder.KNOWN_BIN_NAMES:
             source=fixture/name
             target=bin_path/name

@@ -24,7 +24,7 @@ KNOWN_BIN_NAMES = '''
 slider chardetect dmenupass opout tag dmenumountcifs xdg-terminal-exec wl-media
 remaps dmenuhandler bm-route mounter otp shortcuts spellcheck wl-record yt-dlp
 ifinstalled playallmpv torwrap noisereduce unmounter maimpick setbg linkhandler
-pauseallmpv rssadd peertubetorrent displayselect sysact transadd unix dmenurecord
+pauseallmpv rssadd rssget peertubetorrent displayselect sysact transadd unix dmenurecord
 qndl wl-handler 4ndr0pac getbib xrun rotdir getkeys getcomproot sd td-toggle lfub
 4ndr0service booksplit compiler dmenuunicode podentr queueandnotify remapd
 mkascii dmenumedia wofi_media.sh
