@@ -98,7 +98,10 @@ def add_feeds(path, urls):
             raise ValueError('New feeds would exceed 4 MiB')
         pending = memoryview(data)
         while pending:
-            pending = pending[stream.write(pending):]
+            written = stream.write(pending)
+            if not written:
+                raise OSError('Could not finish appending the Newsboat URL list')
+            pending = pending[written:]
         return len(new)
 
 

@@ -78,7 +78,7 @@ else:
         return [row for cmd,row in map(json.loads,self.log.read_text().splitlines()) if cmd==name]
 
     def test_media_wofi_entry_preserves_playdir_and_exact_control_character_path(self):
-        root=self.home/'Videos'
+        root=self.home/'Downloads'
         root.mkdir()
         media=root/"a 'quoted'\nname.mp4"
         media.touch()
@@ -97,6 +97,19 @@ else:
         self.assertEqual(len(self.commands('dmenu')),1)
         self.assertFalse(self.commands('mpv'))
         self.assertFalse((self.home/'.config').exists())
+
+    def test_legacy_dmenu_playlist_keeps_config_and_returns_to_directory_menu(self):
+        folder = self.home / 'Downloads'
+        folder.mkdir()
+        (folder / 'sample.mp4').touch()
+        self.env['WL_MEDIA_ENTRY'] = 'dmenumedia'
+        self.menus([str(folder), 'Play Entire Directory', 'Exit'])
+        p = self.invoke('bash', str(MEDIA))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(len(self.commands('dmenu')), 3)
+        play, = self.commands('mpv')
+        self.assertIn(f'--config-dir={self.home / ".config/mpv"}', play)
+        self.assertIn('--loop-playlist=inf', play)
 
     def test_playlist_preserved_on_invalid_path_and_deterministic_for_valid_paths(self):
         folder=self.home/'Videos'

@@ -109,6 +109,7 @@ play_media() {
     local media="$1"
     local -a args=()
     [[ "$MEDIA_ENTRY" != wofi_media.sh ]] || args+=(--profile=playdir)
+    [[ "$MEDIA_ENTRY" != dmenumedia ]] || args+=(--config-dir="$HOME/.config/mpv")
     mpv "${args[@]}" -- "$media" </dev/null &
     media_notify "Opening media" "${media##*/}"
 }
@@ -140,7 +141,12 @@ play_playlist() {
     local playlist="$1"
     if [[ -s "$playlist" ]]; then
         media_notify "Opening playlist" "${playlist##*/}"
-        mpv --shuffle --playlist="$playlist" --loop-playlist=inf
+        local -a args=(--shuffle --playlist="$playlist" --loop-playlist=inf)
+        case "$MEDIA_ENTRY" in
+            dmenumedia) mpv "${args[@]}" --config-dir="$HOME/.config/mpv" </dev/null & ;;
+            wofi_media.sh) mpv "${args[@]}" </dev/null >/dev/null 2>&1 & ;;
+            *) mpv "${args[@]}" ;;
+        esac
     else
         media_notify "Media browser" "Playlist empty or invalid: ${playlist##*/}"
     fi
@@ -151,10 +157,10 @@ play_playlist() {
 # ==============================================================================
 generate_and_play_playlist() (
     local dir
-    dir=$(realpath -e -- "$1") || return
+    IFS= read -r -d '' dir < <(realpath -ez -- "$1") || return
     mkdir -p -- "$PLAYLIST_DIR" || return
     local dir_name
-    dir_name=$(basename "$dir")
+    dir_name=${dir##*/}
 
     # Use a single fixed playlist file per directory (overwrite on each invocation).
     # The sequential-counter accumulation model created unbounded disk pollution:
@@ -272,17 +278,24 @@ main() {
         # Listing dead mounts (/sto2, /23.1, /s3/home/andro, etc.) in the menu
         # forces the user to select them, see an error notification, and retry.
         # Filtering here produces a clean menu of only actionable paths.
-        local -a available_dirs=()
+        local -a available_dirs=() directory_labels=()
         local d
         local -A shown_dirs=()
         for d in "${MEDIA_DIRS[@]}"; do
             if [[ -n "$d" && -z "${shown_dirs[$d]:-}" && -d "$d" ]]; then
                 shown_dirs["$d"]=1
                 available_dirs+=("$d")
+                if [[ "$d" == *[[:cntrl:]]* ]]; then
+                    local label
+                    printf -v label '%q' "$d"
+                    directory_labels+=("$label")
+                else
+                    directory_labels+=("$d")
+                fi
             fi
         done
 
-        local -a main_menu_items=("${available_dirs[@]}" "Type a directory..." "Exit")
+        local -a main_menu_items=("${directory_labels[@]}" "Type a directory..." "Exit")
 
         local dir_choice typed_dir
         dir_choice=$(printf '%s\n' "${main_menu_items[@]}" | wofi_prompt "Select a media directory:")
@@ -301,10 +314,18 @@ main() {
             validate_directory "$typed_dir" || continue
             dir_choice="$typed_dir"
         else
-            validate_directory "$dir_choice" || continue
+            local i match=''
+            for i in "${!directory_labels[@]}"; do
+                if [[ "${directory_labels[i]}" == "$dir_choice" ]]; then
+                    match="${available_dirs[i]}"
+                    break
+                fi
+            done
+            validate_directory "$match" || continue
+            dir_choice="$match"
         fi
 
-        dir_choice=$(realpath -e -- "$dir_choice") || return
+        IFS= read -r -d '' dir_choice < <(realpath -ez -- "$dir_choice") || return
         local mode_choice
         mode_choice=$(printf '%s\n' "Play Entire Directory" "Browse Files" "Exit" \
             | wofi_prompt "Mode for $(basename "$dir_choice"):")
@@ -312,6 +333,7 @@ main() {
         case "$mode_choice" in
             "Play Entire Directory")
                 generate_and_play_playlist "$dir_choice"
+                [[ "$MEDIA_ENTRY" != dmenumedia ]] || continue
                 break
                 ;;
             "Browse Files")
