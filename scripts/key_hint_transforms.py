@@ -40,6 +40,14 @@ def remove_global_signals(raw):
     return text.encode()
 
 
+def transform_menu(name, raw):
+    if name.endswith('KeyBinds.sh'):
+        return searchable(raw)
+    if name.endswith('Fkeyhints.sh'):
+        return reference(raw)
+    return menu(raw, personal='/UserScripts/' in name)
+
+
 def reference(raw):
     text=remove_global_signals(raw).decode().rstrip()
     if text.endswith('\\'):text=text[:-1]

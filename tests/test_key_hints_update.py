@@ -1,7 +1,9 @@
 """Native-file receiver tests; no clipboard, GUI or process-control operation allowed."""
 import importlib.util
+import base64
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -33,6 +35,12 @@ class Receiver(unittest.TestCase):
         self.env={**os.environ,'HOME':str(self.home),'XDG_STATE_HOME':str(self.home/'.local/state'),'PYTHONDONTWRITEBYTECODE':'1'};self.before=self.inventory()
     def inventory(self):return {str(p.relative_to(self.home)):(p.read_bytes(),p.stat().st_mode&0o777) for p in (self.home/'.config').rglob('*') if p.is_file() and not p.is_symlink()}
     def test_apply_preserves_all399_other_paths_and_active_shortcuts(self):
+        raw = self.artifact.read_bytes()
+        encoded = re.search(rb'\nDATA=json.loads\(base64.b64decode\("([A-Za-z0-9+/=]+)"\)\)', raw)[1]
+        metadata = json.loads(base64.b64decode(encoded))['metadata']
+        self.assertEqual(set(metadata['menu_pins']), set(builder.PINS))
+        self.assertTrue(all(metadata['files'][name] == {} for name in builder.PINS))
+        self.assertNotIn(b'/home/git/clone/', raw)
         code,j=self.invoke();self.assertEqual(code,0,self.error);after=self.inventory()
         self.assertEqual({k for k in after if after[k]!=self.before.get(k)},set(builder.PINS)|{builder.MODULE})
         for name in builder.PINS:self.assertEqual(after[name],(builder.transform(name,(ROOT/builder.FIX/name.removeprefix('.config/hypr/')).read_bytes()),0o755))

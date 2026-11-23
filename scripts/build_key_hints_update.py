@@ -3,7 +3,7 @@
 import argparse,base64,json,subprocess
 from pathlib import Path
 from build_personal_layout_update import ROOT,blob,sha
-from key_hint_transforms import menu,reference,searchable
+from key_hint_transforms import transform_menu as transform
 
 FIX='tests/fixtures/personal-paths/key-hints-desktop-20261117/'
 PINS={
@@ -14,29 +14,45 @@ PINS={
 }
 MODULE='.config/hypr/scripts/KeyHintActions.py'
 
-
-def transform(name,raw):
-    if name.endswith('KeyBinds.sh'):return searchable(raw)
-    return reference(raw) if name.endswith('Fkeyhints.sh') else menu(raw,personal='/UserScripts/' in name)
-
+PREPARE = '''
+def prepare_local_menus(data, home):
+    # Menus remain on the receiver. Both input and output have review pins.
+    for name, pins in data['metadata']['menu_pins'].items():
+        path = home / name
+        parents(home, path)
+        raw = repair_source(path)
+        actual = digest(raw)
+        if actual == pins['before']:
+            raw = transform_menu(name, raw)
+        elif actual != pins['after']:
+            raise ValueError('Unreviewed personal destination preserved: ' + str(path))
+        if digest(raw) != pins['after']:
+            raise ValueError('Transformed menu differs from reviewed output: ' + name)
+        encoded = base64.b64encode(raw).decode()
+        data['metadata']['files'][name] = {pins['before']: encoded, pins['after']: encoded}
+'''
 
 def build(ref,output):
-    ref=subprocess.check_output(['git','-C',str(ROOT),'rev-parse',ref+'^{commit}'],text=True,timeout=15).strip();files={}
+    ref=subprocess.check_output(['git','-C',str(ROOT),'rev-parse',ref+'^{commit}'],text=True,timeout=15).strip()
+    files, menu_pins = {}, {}
     # Bind the transformation code to the requested Git ref, not a dirty builder import.
-    scope={};exec(compile(blob(ref,'scripts/key_hint_transforms.py'),'key_hint_transforms.py','exec'),scope)
+    transforms = blob(ref,'scripts/key_hint_transforms.py')
+    scope = {}
+    exec(compile(transforms,'key_hint_transforms.py','exec'),scope)
     for name,pin in PINS.items():
         rel=name.removeprefix('.config/hypr/');before=blob(ref,FIX+rel)
         if sha(before)!=pin:raise ValueError('Native key-hint baseline changed: '+name)
-        if name.endswith('KeyBinds.sh'):after=scope['searchable'](before)
-        else:after=scope['reference'](before) if name.endswith('Fkeyhints.sh') else scope['menu'](before,personal='/UserScripts/' in name)
-        files[name]={sha(v):base64.b64encode(after).decode() for v in [before,after]}
+        after = scope['transform_menu'](name, before)
+        menu_pins[name] = {'before': pin, 'after': sha(after)}
+        files[name] = {}
     after=blob(ref,'config/hypr/scripts/KeyHintActions.py');files[MODULE]={'absent':base64.b64encode(after).decode(),sha(after):base64.b64encode(after).decode()}
     pins=json.loads(blob(ref,'tests/fixtures/personal-paths/full-desktop-20261116/receipt-pins.json'))
-    metadata=dict(candidate=ref,hosts=['theworkpc'],loaders=[pins['loader_sha256']],files=files,executable_paths=sorted(PINS),protected=sorted((set(pins['paths'])|{'.config/hypr/configs/TouchpadControl.lua'})-set(files)),receipt_prefix='key-hints-review-',providers=['python3','hyprctl','yad','swaync-client','gtk-launch','xdg-settings','timeout','wl-copy'])
+    metadata=dict(candidate=ref,hosts=['theworkpc'],loaders=[pins['loader_sha256']],files=files,menu_pins=menu_pins,executable_paths=sorted(PINS),protected=sorted((set(pins['paths'])|{'.config/hypr/configs/TouchpadControl.lua'})-set(files)),receipt_prefix='key-hints-review-',providers=['python3','hyprctl','yad','rofi','swaync-client','gtk-launch','xdg-settings','timeout','wl-copy'])
     config=dict(candidate=ref,allow_package_install=False,required_commands=['python3','bash'],require_prompt_toolkit=False,unchanged_status='ALREADY_REPAIRED',next_session_command=None,description='Repair personal key-hint menus and fixed Lua actions; preserve actual menu variants.',help_epilog='Common commands:\n  python3 update.py                  # guarded file-only repair and private receipt\n  python3 update.py --plan           # applicability only\n  python3 update.py --rollback FILE  # guarded restoration from printed journal',scope='Four original key-hint scripts and one new KeyHintActions.py backend only. Preserve actual personal menu variants, accepted shortcuts and399otherknownpaths. Notification entry opens SwayNC as requested; Shift+N remains night light. Installation performs no menu, eval, input/window/clipboard, lock/logout, reload, process, service or package action.')
     data=base64.b64encode(json.dumps(dict(metadata=metadata,config=config),sort_keys=True,separators=(',',':')).encode());raw=b'#!/usr/bin/env python3\n'
     for name in ['user_tools_update_runtime.py','idle_startup_update_runtime.py','file_repair_update_runtime.py']:raw+=blob(ref,'scripts/'+name)+b'\n'
-    raw+=b'\nDATA=json.loads(base64.b64decode("'+data+b'"))\nif __name__=="__main__":\n    raise SystemExit(file_repair_main(DATA))\n'
+    raw += b'\n' + transforms + PREPARE.encode()
+    raw+=b'\nDATA=json.loads(base64.b64decode("'+data+b'"))\nif __name__=="__main__":\n    raise SystemExit(file_repair_main(DATA, prepare_local_menus))\n'
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     if output.exists() and output.read_bytes()!=raw:raise ValueError('Artifact differs; choose another path')
     output.write_bytes(raw);output.chmod(0o700);return dict(candidate=ref,path=str(output),bytes=len(raw),sha256=sha(raw))

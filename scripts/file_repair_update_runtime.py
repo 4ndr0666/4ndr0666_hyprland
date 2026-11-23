@@ -22,8 +22,11 @@ def file_repair_select(data,config,home):
     return selected
 
 
-def file_repair_main(data):
-    def select(config,home):return file_repair_select(data,config,home)
+def file_repair_main(data, prepare=None):
+    def select(config,home):
+        if prepare is not None:
+            prepare(data, home)
+        return file_repair_select(data,config,home)
     if len(sys.argv)>1:return main(data['config'],select)
     home=Path.home().resolve(strict=True);blobs={}
     for name in data['metadata']['files']:
