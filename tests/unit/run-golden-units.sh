@@ -77,6 +77,7 @@ TESTS=(
   tests/unit/test-us-keyboard-preference.sh
   tests/unit/test-newsboat-downloads.sh
   tests/unit/test-bashmount-integration.sh
+  tests/unit/test-transmission-integration.sh
   tests/unit/test-idle-session.sh
   tests/unit/test-idle-startup-update.sh
   tests/unit/test-waybar-native-idle.sh

@@ -109,7 +109,7 @@ declare -a KEYBINDS=(
 	" SHIFT F7" "Downloader" "Dmenuhandler"
 	" F8" "Service Manager" "4ndr0service"
 	" SHIFT F8" "Package Manager" "4ndr0pac"
-	" F9" "Torrent Manager" "Torwrap.sh"
+	" F9" "Torrent Manager" "torwrap"
 	" SHIFT F9" "Google Dorks" "Dorkmaster.py"
 	" F10" "Media Player" "MPV"
 	" SHIFT F10" "Media Manager" "wofi_media.sh"
@@ -237,6 +237,9 @@ if [ -n "$yad_output" ]; then
 			;;
 		"wofi_media.sh")
 			"$HOME/.local/bin/wofi_media.sh" &
+			;;
+		"torwrap")
+			"$HOME/.local/bin/torwrap" &
 			;;
 		"4ndr0pac")
 			kitty -e "$HOME/.local/bin/4ndr0pac" &

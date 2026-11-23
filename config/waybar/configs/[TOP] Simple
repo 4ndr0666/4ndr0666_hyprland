@@ -33,6 +33,7 @@
 	],
     
 "modules-right": [
+    "custom/transmission",
 	"hyprland/window",  
 	"battery",
  	"group/audio", 
