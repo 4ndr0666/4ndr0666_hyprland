@@ -20,6 +20,12 @@ ACTIONS = {
     'layoutmsg swapwithmaster': 'hl.dsp.layout("swapwithmaster")',
 }
 EXTRA = ('workspaceopt allfloat', 'splitratio 0.3', 'toggle_layout', 'hyprctl exit')
+DISPATCH = (
+    'local function dispatch(action) '
+    'local result=hl.dispatch(action); '
+    'if type(result)=="table" then assert(result.ok,result.error) '
+    'else assert(result~=false,"Dispatcher rejected action") end end; '
+)
 
 
 def run(*args):
@@ -41,6 +47,8 @@ def capture():
     signature, display = context()
     window = json.loads(run('-j', 'activewindow'))
     workspace = json.loads(run('-j', 'activeworkspace'))
+    if not isinstance(window, dict) or not isinstance(workspace, dict):
+        raise ValueError('Invalid Hyprland window or workspace reply')
     return dict(signature=signature, display=display, address=window.get('address'),
                 pid=window.get('pid'), workspace=workspace.get('id'))
 
@@ -51,23 +59,28 @@ def code(action, snapshot):
     if (snapshot.get('signature'), snapshot.get('display')) != context():
         raise ValueError('Hint belongs to another graphical session')
     if action == 'hyprctl exit':
-        return 'hl.dispatch(hl.dsp.exit())'
+        return DISPATCH + 'dispatch(hl.dsp.exit())'
     if action == 'toggle_layout':
         return 'local l=hl.get_config("general.layout"); assert(l=="master" or l=="dwindle","Unsupported current layout"); hl.config({general={layout=l=="master" and "dwindle" or "master"}})'
     address, pid, workspace = (snapshot.get(k) for k in ['address', 'pid', 'workspace'])
     if not isinstance(address, str) or not re.fullmatch(r'0x[0-9a-fA-F]+', address) or type(pid) is not int or pid <= 0 or type(workspace) is not int:
         raise ValueError('No valid original window/workspace; preserved windows')
-    prefix = ('local selector="address:'+address+'"; local w=hl.get_window(selector); '
+    prefix = (DISPATCH + 'local selector="address:'+address+'"; local w=hl.get_window(selector); '
               'assert(w and w.pid=='+str(pid)+',"Original window changed"); '
-              'assert(w.workspace and w.workspace.id=='+str(workspace)+' and hl.get_active_workspace().id=='+str(workspace)+',"Workspace changed"); ')
+              'local ws=hl.get_active_workspace(); '
+              'assert(ws and ws.id=='+str(workspace)+' and w.workspace and w.workspace.id==ws.id,"Workspace changed"); ')
     if action == 'workspaceopt allfloat':
-        return prefix+'for _,v in pairs(hl.get_workspace_windows(hl.get_active_workspace())) do hl.dispatch(hl.dsp.window.float({action="toggle",window="address:"..v.address})) end'
+        return prefix+'for _,v in pairs(hl.get_workspace_windows(ws)) do dispatch(hl.dsp.window.float({action="toggle",window="address:"..v.address})) end'
     if action == 'splitratio 0.3':
-        body = 'local l=hl.get_config("general.layout"); assert(l=="master" or l=="dwindle","Unsupported layout"); hl.dispatch(hl.dsp.layout(l=="master" and "mfact +0.3" or "splitratio +0.3"))'
+        body = 'local l=hl.get_config("general.layout"); assert(l=="master" or l=="dwindle","Unsupported layout"); dispatch(hl.dsp.layout(l=="master" and "mfact +0.3" or "splitratio +0.3"))'
     else:
-        body = 'hl.dispatch('+ACTIONS[action]+')'
+        body = 'dispatch('+ACTIONS[action]+')'
     if action in ['cyclenext', 'splitratio 0.3'] or action.startswith('layoutmsg '):
-        prefix += 'hl.dispatch(hl.dsp.focus({window=selector})); '
+        prefix += (
+            'dispatch(hl.dsp.focus({window=selector})); '
+            'local focused=hl.get_active_window(); '
+            'assert(focused and "address:"..focused.address==selector and focused.pid==w.pid,"Original window not focused"); '
+        )
     return prefix+body
 
 
@@ -93,7 +106,7 @@ def main():
     reply = run('eval', payload)
     if reply.strip() != 'ok':
         raise ValueError('Hyprland rejected action: '+reply.strip()[:300])
-    if run('configerrors').strip():
+    if args.action != 'hyprctl exit' and run('configerrors').strip():
         raise ValueError('Hyprland reported action diagnostics; inspect configerrors')
     print(json.dumps(dict(status='APPLIED', action=args.action)))
     return 0

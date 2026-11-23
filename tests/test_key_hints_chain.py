@@ -96,12 +96,21 @@ class Lua(unittest.TestCase):
         prelude='''local function d(name) return function(arg) return {name=name,arg=arg} end end
 hl={dsp={window={close=d("close"),fullscreen=d("fullscreen"),float=d("float"),set_prop=d("set_prop"),pseudo=d("pseudo"),cycle_next=d("cycle_next")},layout=d("layout"),focus=d("focus"),exit=d("exit")},get_window=function() return {pid=42,workspace={id=3}} end,get_active_workspace=function() return {id=3} end,get_workspace_windows=function() return {{address="0xabc"},{address="0xdef"}} end,get_config=function() return "master" end,config=function() print("CONFIG") end,dispatch=function(d) print("DISPATCH",d.name,type(d.arg)=="string" and d.arg or "") end}
 '''
+        prelude += 'hl.get_active_window=function() return {address="0xabc",pid=42} end\n'
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/'test.lua'
             for action in [*actions.ACTIONS,*actions.EXTRA]:
                 f.write_text(prelude+actions.code(action,SNAP));r=subprocess.run([interpreter,str(f)],capture_output=True,text=True,timeout=5);self.assertEqual(r.returncode,0,(action,r.stderr));self.assertTrue('DISPATCH' in r.stdout or 'CONFIG' in r.stdout)
             for wrong in [prelude.replace('pid=42','pid=99'),prelude.replace('workspace={id=3}','workspace={id=4}')]:
                 f.write_text(wrong+actions.code('killactive',SNAP));r=subprocess.run([interpreter,str(f)],capture_output=True,text=True,timeout=5);self.assertNotEqual(r.returncode,0);self.assertNotIn('DISPATCH',r.stdout)
+            for override in [
+                'hl.dispatch=function(d) assert(d.name=="focus"); return {ok=false,error="focus rejected"} end',
+                'hl.get_active_window=function() return {address="0xdef",pid=99} end',
+            ]:
+                f.write_text(prelude + override + '\n' + actions.code('layoutmsg removemaster', SNAP))
+                result = subprocess.run([interpreter, str(f)], capture_output=True, text=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn('removemaster', result.stdout)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)
