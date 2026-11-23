@@ -31,6 +31,9 @@ mkascii dmenumedia wofi_media.sh
 '''.split()
 MEDIA_NAMES = ('wofi_media.sh', 'wl-media', 'dmenumedia')
 LOCAL_TRANSFORMS = {
+    BIN+'rssget': dict(before='c432e0556780e9f39cbbc959f62ab23916d3078a4329b9638637bc027bb0eb36',
+                      after='54b83196770d574f007f3c5218ea33282a7e403c3af0bdea0332e34a7427d617',
+                      operation='repair_rssget'),
     BIN+'yt-dlp': dict(before='f24f178ee03e1e16f38985dadcc6778c9a2d4b3e27b53c13ab6ca022b8dd6f4b',
                       after='ff95fdb5d2fa5eea5141d46b3ca9caad582456da64fd1a104774f3c0eb265f1c',
                       operation='repair_ytdlp'),
@@ -143,7 +146,7 @@ def build(ref, output):
                      '  python3 update.py --plan           # check applicability\n'
                      '  python3 update.py --rollback FILE  # restore using the printed journal'),
         scope=('Updates the three reviewed media entry points, their shared implementation, and the reviewed '
-               'getkeys, dmenuunicode, rssadd, dmenuhandler and yt-dlp tools. Personal media directory data is '
+               'getkeys, dmenuunicode, rssadd, rssget, dmenuhandler and yt-dlp tools. Personal media directory data is '
                'derived locally. Installation only writes files and a private receipt.'),
     )
     return render(ref, output, metadata, config, extra=b'\n'+transforms+PREPARE.encode(),

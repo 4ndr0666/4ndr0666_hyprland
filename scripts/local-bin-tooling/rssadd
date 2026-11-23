@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Append HTTP(S) feeds to the existing Newsboat URL list."""
 
+import argparse
 import fcntl
 from html.parser import HTMLParser
 import os
 from pathlib import Path
+import shlex
 import stat
 import subprocess
 import sys
@@ -69,7 +71,7 @@ def resolve_feed(value):
     raise ValueError('Could not find an HTTP(S) self or feed link in the descriptor')
 
 
-def add_feeds(path, urls):
+def add_feeds(path, urls, tags):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Follow a configured dotfile link, but only edit a regular file we own.
     target = path.resolve()
@@ -88,7 +90,7 @@ def add_feeds(path, urls):
             encoded = url.encode('utf-8')
             if encoded not in seen:
                 seen.add(encoded)
-                new.append(encoded)
+                new.append(encoded + tags)
         if not new:
             return 0
         if path.resolve() != target or not os.path.samestat(info, target.lstat()):
@@ -114,13 +116,18 @@ def notify(text):
 
 
 def main(argv):
-    if not argv or argv in (['--help'], ['-h']):
-        print('Usage: rssadd URL_OR_FEED_DESCRIPTOR [...]')
-        return 0 if argv else 2
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--tags', default='', help='space-separated Newsboat tags. Quote multiword tags.')
+    parser.add_argument('feeds', nargs='+', metavar='URL_OR_FEED_DESCRIPTOR')
+    args = parser.parse_args(argv)
     try:
-        urls = [resolve_feed(value) for value in argv]
+        if any(ord(char) < 32 or ord(char) == 127 for char in args.tags):
+            raise ValueError('Newsboat tags cannot contain control characters')
+        tags = ''.join(' "' + tag.replace('\\', '\\\\').replace('"', '\\"') + '"'
+                       for tag in shlex.split(args.tags)).encode()
+        urls = [resolve_feed(value) for value in args.feeds]
         config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
-        count = add_feeds(config / 'newsboat/urls', urls)
+        count = add_feeds(config / 'newsboat/urls', urls, tags)
     except (OSError, ValueError) as exc:
         print(f'rssadd: {exc}', file=sys.stderr)
         return 1

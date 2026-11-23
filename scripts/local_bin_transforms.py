@@ -26,6 +26,13 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
+def repair_rssget(raw):
+    text = replace_once(raw.decode(), 'tags="$2"\nifinstalled rssadd && rssadd "$chosen_link" "$tags"',
+                        '[ -n "$chosen_link" ] || exit 0\n'
+                        'tags="${2:-}"\nifinstalled rssadd && rssadd --tags="$tags" -- "$chosen_link" || exit $?')
+    return text.encode()
+
+
 def repair_ytdlp(raw):
     text = replace_once(raw.decode(), '# ~/.local/bin/yt-dlp\n\n#!/bin/bash\n', '#!/bin/bash\n# ~/.local/bin/yt-dlp\n')
     start = text.index('# Array to hold the modified arguments')

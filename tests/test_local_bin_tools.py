@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MEDIA = ROOT / 'config/4ndr0tools/wl-media/wl-media'
 TOOLS = ROOT / 'scripts/local-bin-tooling'
 sys.path.insert(0, str(ROOT/'scripts'))
-from local_bin_transforms import repair_dmenuhandler, repair_ytdlp
+from local_bin_transforms import repair_dmenuhandler, repair_rssget, repair_ytdlp
 
 
 class Tools(unittest.TestCase):
@@ -154,6 +154,23 @@ else:
         self.assertEqual(p.returncode,1)
         self.assertIn('save and exit',p.stdout)
         self.assertNotIn('private',p.stdout)
+
+    @unittest.skipUnless(os.environ.get('LOCAL_BIN_NATIVE_FIXTURE'), 'Exact local-bin fixture unavailable')
+    def test_rssget_passes_a_chosen_feed_and_optional_tags_to_rssadd(self):
+        original = Path(os.environ['LOCAL_BIN_NATIVE_FIXTURE']) / 'rssget'
+        getter = self.home / 'rssget'
+        getter.write_bytes(repair_rssget(original.read_bytes()))
+        adder = self.providers / 'rssadd'
+        shutil.copyfile(TOOLS / 'rssadd', adder)
+        adder.chmod(0o700)
+        self.stub('ifinstalled', 'pass')
+        p = self.invoke('bash', str(getter), 'https://www.reddit.com/r/example', 'news "desktop tools"')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        p = self.invoke('bash', str(getter), 'https://www.reddit.com/r/other')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        dest = Path(self.env['XDG_CONFIG_HOME']) / 'newsboat/urls'
+        self.assertEqual(dest.read_text(), 'https://www.reddit.com/r/example.rss "news" "desktop tools"\n'
+                                          'https://www.reddit.com/r/other.rss\n')
 
     def test_unicode_reads_the_share_tables_and_checks_clipboard_choice(self):
         chars=Path(self.env['XDG_DATA_HOME'])/'4ndr0666/chars'

@@ -73,7 +73,7 @@ class Receiver(unittest.TestCase):
         after=self.inventory()
         report=self.report()
         self.assertTrue(report['protected_preserved'])
-        self.assertEqual(len(report['file_journal']['rows']),11)
+        self.assertEqual(len(report['file_journal']['rows']),12)
         self.assertEqual({name for name in after if after[name]!=self.before.get(name)},set(report['installed']))
         expected=list(dict.fromkeys(p for name in builder.MEDIA_NAMES
                                    for p in media_favorites(self.before[builder.BIN+name][0])))
