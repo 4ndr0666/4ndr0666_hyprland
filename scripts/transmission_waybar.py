@@ -7,8 +7,7 @@ BACKEND='$HOME/.config/4ndr0tools/transmission/manager.py'
 DEFINITION={
     'return-type':'json',
     'exec':f'python3 "{BACKEND}" waybar',
-    'interval':10,
-    'signal':7,
+    'interval':5,
     'format':'{}',
     'tooltip':True,
     'on-click':'"$HOME/.local/bin/torwrap"',

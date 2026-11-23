@@ -81,8 +81,7 @@
 "custom/transmission": {
   "return-type": "json",
   "exec": "python3 \"$HOME/.config/4ndr0tools/transmission/manager.py\" waybar",
-  "interval": 10,
-  "signal": 7,
+  "interval": 5,
   "format": "{}",
   "tooltip": true,
   "on-click": "\"$HOME/.local/bin/torwrap\"",

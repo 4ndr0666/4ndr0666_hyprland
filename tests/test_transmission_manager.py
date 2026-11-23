@@ -32,7 +32,7 @@ class Transmission(unittest.TestCase):
     def test_multiple_uri_inputs_and_leading_dash_file_are_each_added_once(self):
         file=self.home/'-literal name.torrent'
         file.write_bytes(b'fixture')
-        with mock.patch.object(m,'ensure'),mock.patch.object(m,'remote',return_value=result()) as remote,              mock.patch.object(m,'notify'),mock.patch.object(m,'refresh'):
+        with mock.patch.object(m,'ensure'),mock.patch.object(m,'remote',return_value=result()) as remote,              mock.patch.object(m,'notify'):
             self.assertEqual(m.add([file.as_uri(),'magnet:?xt=urn:btih:abc','https://example.invalid/path?a=*']),0)
             self.assertEqual(remote.call_args_list,[mock.call('--add',str(file)),mock.call('--add','magnet:?xt=urn:btih:abc'),
                                                    mock.call('--add','https://example.invalid/path?a=*')])
@@ -54,7 +54,7 @@ class Transmission(unittest.TestCase):
         with mock.patch.object(m,'ready',return_value=True),mock.patch.object(m,'menu',return_value=False),              mock.patch.object(m,'remote') as remote:
             self.assertEqual(m.toggle(),0)
             remote.assert_not_called()
-        with mock.patch.object(m,'ready',side_effect=[True,False,False]),mock.patch.object(m,'menu',return_value=True),              mock.patch.object(m,'unit',return_value=None),mock.patch.object(m,'remote',return_value=result()) as remote,              mock.patch.object(m,'refresh'),mock.patch.object(m,'notify'):
+        with mock.patch.object(m,'ready',side_effect=[True,False,False]),mock.patch.object(m,'menu',return_value=True),              mock.patch.object(m,'unit',return_value=None),mock.patch.object(m,'remote',return_value=result()) as remote,              mock.patch.object(m,'notify'):
             self.assertEqual(m.toggle(),0)
             remote.assert_called_once_with('--exit')
 
@@ -75,17 +75,13 @@ class Transmission(unittest.TestCase):
             self.assertIn('&lt;tag&gt;',obj['tooltip'])
             self.assertEqual(obj['class'],'active')
 
-    def test_signal_requires_a_reachable_module_definition_and_reference(self):
-        config=self.home/'config'
-        included=self.home/'modules'
-        included.write_text('{"custom/transmission":{"signal":7}}')
-        config.write_text(json.dumps({'include':[str(included)],'modules-right':['custom/transmission']}))
-        self.assertTrue(m.graph_has_module(config))
-        included.write_text('{"custom/transmission":{"signal":8}}')
-        self.assertFalse(m.graph_has_module(config))
-        included.write_text('{"custom/transmission":{"signal":7}}')
-        config.write_text(json.dumps({'include':[str(included)],'modules-right':['network']}))
-        self.assertFalse(m.graph_has_module(config))
+    def test_legacy_bar_environment_cannot_turn_a_status_read_into_an_action(self):
+        with mock.patch.dict(os.environ,{'STATUSBAR':'unrelated','BLOCK_BUTTON':'3'}), \
+             mock.patch.object(m,'ready',return_value=True), \
+             mock.patch.object(m,'remote',return_value=result(stdout='Sum: 0')) as remote, \
+             mock.patch('builtins.print'):
+            self.assertEqual(m.waybar(),0)
+            remote.assert_called_once_with('--list')
 
     def test_peertube_reads_json_resolution_instead_of_grepping_urls(self):
         payload={'streamingPlaylists':[{'files':[{'resolution':{'id':1080},'torrentUrl':'https://example.invalid/a.torrent'}]}]}

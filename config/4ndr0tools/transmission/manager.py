@@ -18,8 +18,6 @@ from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import urlopen
 
 ROOT=Path(__file__).resolve().parent
-sys.path.insert(0,str(ROOT))
-from jsonc import Jsonc
 
 
 def run(argv, timeout=5):
@@ -138,7 +136,6 @@ def toggle():
             if ready():
                 raise ValueError('Transmission RPC is still available after the stop request.')
             notify('Transmission stopped.')
-    refresh()
     return 0
 
 
@@ -176,7 +173,6 @@ def add(values):
                 raise ValueError(f'Transmission rejected input {accepted+1}. {accepted} earlier input(s) accepted.')
             accepted+=1
     notify(f'{accepted} torrent input(s) accepted.')
-    refresh()
     return 0
 
 
@@ -207,75 +203,6 @@ def ui():
     os.execvp('stig',['stig'])
 
 
-def graph_has_module(config):
-    pending=[config]
-    seen=set()
-    definition=False
-    reference=False
-    while pending:
-        path=pending.pop().expanduser().resolve()
-        if path in seen:
-            continue
-        seen.add(path)
-        if len(seen)>64:
-            return False
-        raw=path.read_bytes()
-        parsed=Jsonc(raw.decode(),allow_duplicate_unrelated=True,allow_terminal_root_comma=True)
-        for node in parsed.nodes:
-            field=node['path']
-            top=len(field)==1 or len(field)==2 and isinstance(field[0],int)
-            if top and field[-1]=='custom/transmission':
-                if not isinstance(node['value'],dict) or node['value'].get('signal')!=7:
-                    return False
-                definition=True
-            if len(field)>1 and field[-2] in ('modules','modules-left','modules-center','modules-right') and node['value']=='custom/transmission':
-                reference=True
-            if top and field[-1]=='include':
-                values=node['value'] if isinstance(node['value'],list) else [node['value']]
-                for value in values:
-                    if not isinstance(value,str):
-                        return False
-                    value=value.replace('$HOME',str(Path.home()))
-                    expanded=Path(value).expanduser()
-                    if not expanded.is_absolute():
-                        expanded=path.parent/expanded
-                    import glob
-                    pending.extend(Path(p) for p in glob.glob(str(expanded)))
-    return definition and reference
-
-
-def refresh():
-    # Signal only current-user Waybar instances whose loaded config owns this module.
-    for path in Path('/proc').iterdir():
-        fd=None
-        try:
-            if not path.name.isdecimal() or path.stat().st_uid!=os.getuid():
-                continue
-            fd=os.pidfd_open(int(path.name))
-            if Path(os.readlink(path/'exe')).name.removesuffix(' (deleted)')!='waybar':
-                continue
-            args=[os.fsdecode(v) for v in (path/'cmdline').read_bytes().split(b'\0') if v]
-            config=Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'waybar/config'
-            if not config.exists():
-                config=config.with_name('config.jsonc')
-            for i,arg in enumerate(args):
-                if arg in ('-c','--config') and i+1<len(args):
-                    config=Path(args[i+1])
-                elif arg.startswith('--config='):
-                    config=Path(arg.partition('=')[2])
-                elif arg.startswith('-c') and not arg.startswith('--') and len(arg)>2:
-                    config=Path(arg[2:])
-            if not config.is_absolute():
-                config=(path/'cwd').resolve()/config
-            if graph_has_module(config):
-                signal.pidfd_send_signal(fd,signal.SIGRTMIN+7)
-        except (OSError,ValueError,UnicodeError):
-            continue
-        finally:
-            if fd is not None:
-                os.close(fd)
-
-
 def waybar():
     state='offline'
     tooltip='Transmission is unavailable'
@@ -291,6 +218,26 @@ def waybar():
     except (OSError,subprocess.SubprocessError):
         pass
     print(json.dumps(dict(text=text,tooltip=html.escape(tooltip),**{'class':state})))
+    return 0
+
+
+def reload_bar():
+    count=0
+    for path in Path('/proc').iterdir():
+        fd=None
+        try:
+            if not path.name.isdecimal() or path.stat().st_uid!=os.getuid():
+                continue
+            fd=os.pidfd_open(int(path.name))
+            if Path(os.readlink(path/'exe')).name.removesuffix(' (deleted)')=='waybar':
+                signal.pidfd_send_signal(fd,signal.SIGUSR2)
+                count+=1
+        except OSError:
+            continue
+        finally:
+            if fd is not None:
+                os.close(fd)
+    print(f'Reload requested for {count} owned Waybar instance(s).')
     return 0
 
 
@@ -325,6 +272,7 @@ def main():
     sub.add_parser('toggle')
     sub.add_parser('waybar')
     sub.add_parser('check')
+    sub.add_parser('reload-bar')
     p=sub.add_parser('peertube')
     p.add_argument('url')
     p.add_argument('quality',choices=('360','480','720','1080'),default='1080',nargs='?')
@@ -341,6 +289,8 @@ def main():
             return toggle()
         if args.action=='waybar':
             return waybar()
+        if args.action=='reload-bar':
+            return reload_bar()
         return peertube(args.url,args.quality)
     except (OSError,ValueError,subprocess.SubprocessError) as error:
         message=str(error)

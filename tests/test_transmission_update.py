@@ -75,14 +75,14 @@ class Receiver(unittest.TestCase):
                 for top in (self.home/'.config',self.home/'.local/bin')
                 for path in top.rglob('*') if path.is_file() or path.is_symlink()}
 
-    def test_ten_file_install_preserves_other_content_and_rollback(self):
+    def test_nine_file_install_preserves_other_content_and_rollback(self):
         self.assertEqual(self.invoke('--plan')[0],0,self.error)
         self.assertEqual(self.files(),self.before)
         code,result=self.invoke()
         self.assertEqual(code,0,self.error)
         report=self.report()
         self.assertTrue(report['protected_preserved'])
-        self.assertEqual(len(report['installed']),10)
+        self.assertEqual(len(report['installed']),9)
         after=self.files()
         self.assertEqual({name for name in after if after[name]!=self.before.get(name)},set(report['installed']))
         modules=Jsonc((self.bar/'UserModules').read_text()).root['value']
@@ -97,17 +97,18 @@ class Receiver(unittest.TestCase):
         self.assertEqual(self.invoke('--rollback',str(Path(result['transaction'])/'journal.json'))[0],0,self.error)
         self.assertEqual(self.files(),self.before)
 
-    def test_drift_and_already_allocated_signal_stop_before_any_writes(self):
+    def test_drift_and_unreviewed_profile_stop_before_any_writes(self):
         target=self.home/'.local/bin/torwrap'
         target.write_bytes(target.read_bytes()+b'# personal change\n')
         before=self.files()
         self.assertEqual(self.invoke()[0],1)
         self.assertEqual(self.files(),before)
         target.write_bytes(self.before['.local/bin/torwrap'][0])
-        (self.bar/'ModulesCustom').write_text('{"custom/other":{"signal":7}}')
+        (self.bar/'config').unlink()
+        (self.bar/'config').symlink_to('ModulesCustom')
         before=self.files()
         self.assertEqual(self.invoke()[0],1)
-        self.assertIn('already allocated',self.report()['diagnostic'])
+        self.assertIn('profile differs',self.report()['diagnostic'])
         self.assertEqual(self.files(),before)
 
 

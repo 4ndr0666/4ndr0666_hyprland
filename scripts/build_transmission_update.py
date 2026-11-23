@@ -19,7 +19,7 @@ PINS={
 TRANSFORMS={
  '.config/hypr/UserConfigs/UserKeybinds.lua':dict(before='45db6f43ed13b214540fb2cb76760cc7cc89f7c18a13258f1358cf57d731f379',after='c4ede24a5a8f01ea8785d7ae7b70dd5a8b7afe4e622aa0d59eb3d30b5291d0b6'),
  '.config/hypr/scripts/KeyHints.sh':dict(before='c1b6fcf15f06f4296d235374fdec6a5f9e3da370f459807229bb7d4a8b541f39',after='3915b3f7eafa1a7440c3d24ced994179f76ab98cf98cecef2716e08678c482a2'),
- '.config/waybar/UserModules':dict(before='393bb437063b8793d26c8db5c184b0d19324930acadedcef907065f482ce48a8',after='4335e7d31c86447802edd9c3065ebf61b3f7dfcd6f51e142c497db21991e0174'),
+ '.config/waybar/UserModules':dict(before='393bb437063b8793d26c8db5c184b0d19324930acadedcef907065f482ce48a8',after='fcc6dd84e7c995a05ecaf89618f1016909a258d75a3a84d0e8bdc7b9b7bb1aeb'),
  '.config/waybar/configs/[TOP] 4ndr0bar':dict(before='1f0c99a1c12fbcfe0e576f3589a295e462bee71396f4b53e726e71efd480979a',after='f40f10cf4cdf6e3391a6438541f8a4a903843f0c85c004d5037020793f9621b8'),
 }
 
@@ -49,8 +49,6 @@ def prepare_transmission(data, home):
         parsed = Jsonc(raw.decode(), allow_duplicate_unrelated=True, allow_terminal_root_comma=True)
         for node in parsed.nodes:
             key = node['path']
-            if key and key[-1] == 'signal' and node['value'] == 7 and 'custom/transmission' not in key:
-                raise ValueError('Signal 7 is already allocated in the active Waybar graph')
             top = len(key) == 1 or len(key) == 2 and isinstance(key[0], int)
             if top and key[-1] == 'include':
                 includes = node['value'] if isinstance(node['value'], list) else [node['value']]
@@ -72,7 +70,7 @@ def prepare_transmission(data, home):
 def build(ref,output):
     ref=resolve_ref(ref)
     files={}
-    for name,pin in {**PINS,BACKEND+'manager.py':'absent',BACKEND+'jsonc.py':'absent'}.items():
+    for name,pin in {**PINS,BACKEND+'manager.py':'absent'}.items():
         source='config/4ndr0tools/transmission/'+Path(name).name
         body=blob(ref,source)
         encoded=base64.b64encode(body).decode()
