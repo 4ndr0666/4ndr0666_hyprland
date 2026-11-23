@@ -78,7 +78,7 @@ declare -a KEYBINDS=(
 	"" "" ""
 	"<span weight='bold'>                        ===⦑     💀Ψ•-⦑  WINDOWS  ⦒-•Ψ💀      ⦒===</span>" "" ""
 	" CTRL S" "Window Switcher" ""
-	"ALT TAB" "Cycle Next Window" ""
+	"ALT TAB" "Cycle Next Window" "(cyclenext)"
 	"ALT TAB" "Active To Top" ""
 	" Q" "Close Window" ""
 	" SHIFT Q" "Kill Window" ""
@@ -93,10 +93,10 @@ declare -a KEYBINDS=(
 	"<span weight='bold'>                        ===⦑     💀Ψ•-⦑  LAYOUTS  ⦒-•Ψ💀      ⦒===</span>" "" ""
 	" ALT L" "Change Window Layout" "(Master/Dwindle)"
 	" SHIFT I" "Remove Master Window" "-"
-	" I" "Add Master Window" "+"
+	" I" "Add Master (master)" "(layoutmsg addmaster)"
 	" CTRL ENTER" "Swap Master Window" ""
 	" SHIFT I" "Toggle Split" "Dwindle"
-	" I" "Toggle Pseudo" "Dwindle"
+	" I" "Toggle Pseudo (dwindle)" "(pseudo)"
 	" M" "Set Split Ratio" "All Layouts"
 	"" "" ""
 	"<span weight='bold'>                ===⦑     💀Ψ•-⦑  CUSTOM KEYBINDS  ⦒-•Ψ💀      ⦒===</span>" "" ""
@@ -105,7 +105,6 @@ declare -a KEYBINDS=(
 	" SHIFT F3" "Text Editor" "Neovim"
 	" F5" "Media Player" "Play With MPV"
 	" F6" "Media Editor" "Vidcut"
-	" SHIFT F6" "Media Editor" "Losslesscut"
 	" F7" "Downloader" "Jdownloader"
 	" SHIFT F7" "Downloader" "Dmenuhandler"
 	" F8" "Service Manager" "4ndr0service"
@@ -173,6 +172,9 @@ if [ -n "$yad_output" ]; then
 
 		# Execution Switch: Map the sanitized command string to actual system operations
 		case "$clean_cmd" in
+		"cyclenext" | "layoutmsg addmaster" | "pseudo")
+			hint_action "$clean_cmd"
+			;;
 		"Rofi" | "Rofi-wayland")
 			rofi -show drun &
 			;;
@@ -247,9 +249,6 @@ if [ -n "$yad_output" ]; then
 			;;
 		"Vidcut")
 			vidcut &
-			;;
-		"Losslesscut")
-			losslesscut &
 			;;
 		"Jdownloader")
 			jdownloader &

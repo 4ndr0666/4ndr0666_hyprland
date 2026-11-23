@@ -19,10 +19,7 @@ def source_path(name):
     return 'config/hypr/' + name.removeprefix('.config/hypr/')
 
 
-def build(ref, output):
-    ref = subprocess.check_output(
-        ['git', '-C', str(ROOT), 'rev-parse', ref + '^{commit}'], text=True, timeout=15,
-    ).strip()
+def metadata_for(ref):
     before = blob(BASELINE, source_path(ENTRY))
     if sha(before) != ENTRY_PIN:
         raise ValueError('RofiBeats baseline differs from the desktop receipt')
@@ -59,11 +56,16 @@ def build(ref, output):
             'Existing station data, themes and playback are outside the installer transaction.'
         ),
     )
+    return metadata, config
+
+
+def render(ref, output, metadata, config, *, extra=b'', main='file_repair_main(DATA)'):
     data = base64.b64encode(json.dumps(dict(metadata=metadata, config=config), sort_keys=True, separators=(',', ':')).encode())
     raw = b'#!/usr/bin/env python3\n'
     for name in ['user_tools_update_runtime.py', 'idle_startup_update_runtime.py', 'file_repair_update_runtime.py']:
         raw += blob(ref, 'scripts/' + name) + b'\n'
-    raw += b'\nDATA=json.loads(base64.b64decode("' + data + b'"))\nif __name__=="__main__":\n    raise SystemExit(file_repair_main(DATA))\n'
+    raw += extra
+    raw += b'\nDATA=json.loads(base64.b64decode("' + data + b'"))\nif __name__=="__main__":\n    raise SystemExit(' + main.encode() + b')\n'
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists() and output.read_bytes() != raw:
@@ -71,6 +73,18 @@ def build(ref, output):
     output.write_bytes(raw)
     output.chmod(0o700)
     return dict(candidate=ref, path=str(output), bytes=len(raw), sha256=sha(raw))
+
+
+def resolve_ref(ref):
+    return subprocess.check_output(
+        ['git', '-C', str(ROOT), 'rev-parse', ref + '^{commit}'], text=True, timeout=15,
+    ).strip()
+
+
+def build(ref, output):
+    ref = resolve_ref(ref)
+    metadata, config = metadata_for(ref)
+    return render(ref, output, metadata, config)
 
 
 if __name__ == '__main__':

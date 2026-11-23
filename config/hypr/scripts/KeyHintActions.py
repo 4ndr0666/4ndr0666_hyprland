@@ -73,6 +73,9 @@ def code(action, snapshot):
         return prefix+'for _,v in pairs(hl.get_workspace_windows(ws)) do dispatch(hl.dsp.window.float({action="toggle",window="address:"..v.address})) end'
     if action == 'splitratio 0.3':
         body = 'local l=hl.get_config("general.layout"); assert(l=="master" or l=="dwindle","Unsupported layout"); dispatch(hl.dsp.layout(l=="master" and "mfact +0.3" or "splitratio +0.3"))'
+    elif action == 'cyclenext':
+        body = ('if hl.get_config("general.layout") == "master" then dispatch(hl.dsp.layout("cyclenext")) '
+                'else dispatch(' + ACTIONS[action] + ') end')
     else:
         body = 'dispatch('+ACTIONS[action]+')'
     if action in ['cyclenext', 'splitratio 0.3'] or action.startswith('layoutmsg '):

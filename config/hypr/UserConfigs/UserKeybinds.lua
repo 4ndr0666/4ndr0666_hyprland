@@ -27,7 +27,6 @@ hl.bind(mainMod .. " + F5", hl.dsp.exec_cmd("bash -c 'exec \"$HOME/.config/hypr/
 
 -- F6
 hl.bind(mainMod .. " + F6", hl.dsp.exec_cmd("/sbin/vidcut"), { description = "Vidcut" })
-hl.bind(mainMod .. " + SHIFT + F6", hl.dsp.exec_cmd("losslesscut"), { description = "Losslesscut" })
 
 -- F7
 hl.bind(mainMod .. " + F7", hl.dsp.exec_cmd("jdownloader"), { description = "Jdownloader" })
@@ -91,6 +90,7 @@ end
 hl.unbind(mainMod .. " + J")
 hl.unbind(mainMod .. " + K")
 hl.bind(mainMod .. " + J", function() cycle_window("next") end, { description = "cycle next window" })
+hl.bind("ALT + Tab", function() cycle_window("next") end, { description = "cycle next window" })
 hl.bind(mainMod .. " + K", function() cycle_window("prev") end, { description = "cycle previous window" })
 
 -- Toggle the global compositor layout. This preserves the legacy
@@ -122,6 +122,15 @@ end
 
 hl.bind(mainMod .. " + ALT + L", toggle_layout, { description = "toggle master/dwindle layout" })
 hl.bind(mainMod .. " + SHIFT + I", hl.dsp.layout("removemaster"), { description = "remove master" })
+
+hl.bind(mainMod .. " + I", function()
+    local layout = hl.get_config("general.layout")
+    if layout == "master" then
+        hl.dispatch(hl.dsp.layout("addmaster"))
+    elseif layout == "dwindle" then
+        hl.dispatch(hl.dsp.window.pseudo({ action = "toggle" }))
+    end
+end, { description = "add master / toggle pseudo" })
 
 -- Preserve the established layout-ratio step through native layout messages.
 hl.bind(mainMod .. " + M", function()
