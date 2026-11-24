@@ -3,6 +3,7 @@
 import argparse
 import errno
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -14,7 +15,8 @@ import tempfile
 from urllib.parse import quote, unquote, urlsplit
 
 IMAGE = set('.jpg .jpeg .png .gif .webp .bmp .tif .tiff .svg .ico .heic .avif .auto'.split())
-MEDIA = IMAGE | set('.mp4 .mkv .avi .mov .wmv .ts .flv .webm .mp3 .flac .opus .ogg .wav .m4a .m4v'.split())
+VIDEO = set('.mp4 .mkv .avi .mov .wmv .ts .flv .webm .m4v'.split())
+MEDIA = IMAGE | VIDEO | set('.mp3 .flac .opus .ogg .wav .m4a'.split())
 
 
 class Cancelled(Exception):
@@ -201,6 +203,43 @@ def play(paths):
         run('mpv', '--profile=playdir', '--shuffle', '--image-display-duration=5', '--playlist='+str(playlist))
 
 
+def playdir(selected, duration=5.0, *, images_only=False):
+    """Open the selected item in a newest-first playlist, keeping earlier items."""
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError('Image duration must be a positive number of seconds')
+    extensions = IMAGE if images_only else IMAGE | VIDEO
+    if selected.is_dir():
+        # Retain recursive discovery for the original directory CLI.
+        folder, start, recursive = selected, None, True
+    elif selected.is_file() and selected.suffix.lower() in extensions:
+        folder, start, recursive = selected.parent, selected, False
+    else:
+        raise ValueError(f'Select a supported image, video or folder: {selected}')
+    ranked = []
+    for path in walk(folder, nested=recursive):
+        if path.suffix.lower() not in extensions or (path != start and path.is_symlink()):
+            continue
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue  # A sibling may have disappeared during discovery.
+        if stat.S_ISREG(info.st_mode):
+            ranked.append((-info.st_mtime_ns, os.fsencode(path), path))
+    ranked.sort()
+    paths = [path for _, _, path in ranked]
+    if not paths:
+        raise ValueError('No playable images or videos found')
+    if start is not None and start not in paths:
+        raise ValueError('The selected item disappeared before playback')
+    index = paths.index(start) if start is not None else 0
+    with tempfile.TemporaryDirectory(prefix='thunar-playdir-') as temp:
+        playlist = Path(temp)/'gallery.m3u'
+        # Escaped local URIs keep whitespace, newlines and percent signs literal.
+        playlist.write_text('#EXTM3U\n'+''.join(path.as_uri()+'\n' for path in paths), encoding='ascii')
+        run('mpv', '--profile=playdir', '--shuffle=no', '--playlist-start='+str(index),
+            '--image-display-duration='+str(duration), '--playlist='+str(playlist))
+
+
 def queue(selected):
     helper = Path(__file__).resolve().parents[1]/'wl-media/media_ipc.py'
     listed = run(sys.executable, str(helper), 'list', timeout=10, capture_output=True, text=True)
@@ -252,7 +291,7 @@ def mount_iso(path):
 
 def dispatch(action, paths):
     one = {'terminal', 'admin-open', 'admin-edit', 'copy-path', 'copy-content', 'flatten',
-           'iso', 'symlink', 'wallpaper', 'gallery'}
+           'iso', 'symlink', 'wallpaper', 'gallery', 'playdir'}
     first = None if action == 'recent' else require(paths, 1 if action in one else None)
     args = list(map(str, paths))
     if action == 'terminal':
@@ -314,6 +353,8 @@ def dispatch(action, paths):
         run('feh', '-Z', '-F', '-D', '5', '--', *args)
     elif action == 'gallery':
         run('feh', '--sort', 'mtime', '--no-jump-on-resort', '--tap-zones', '--start-at', str(first))
+    elif action == 'playdir':
+        playdir(first)
     elif action in ('play-dir', 'play-images'):
         extensions = IMAGE if action == 'play-images' else MEDIA
         play(list(dict.fromkeys(p for item in paths for p in media_files(item, extensions, nested=True))))
@@ -333,9 +374,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action')
     parser.add_argument('paths', nargs='*')
-    options = parser.parse_args()
+    if sys.argv[1:2] == ['playdir']:
+        cli = argparse.ArgumentParser(prog='playdir', description='Browse images and videos from newest to oldest.')
+        cli.add_argument('path', help='Start at a selected file, or play a directory recursively')
+        cli.add_argument('duration', type=float, nargs='?', default=5, help='Seconds per image (default: 5)')
+        cli.add_argument('--images-only', action='store_true')
+        options = cli.parse_intermixed_args(sys.argv[2:])
+    else:
+        options = parser.parse_args()
     try:
-        dispatch(options.action, [Path(os.path.abspath(p)) for p in options.paths])
+        if hasattr(options, 'path'):
+            playdir(Path(os.path.abspath(options.path)), options.duration, images_only=options.images_only)
+        else:
+            dispatch(options.action, [Path(os.path.abspath(p)) for p in options.paths])
         return 0
     except Cancelled:
         return 0
