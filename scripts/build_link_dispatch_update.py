@@ -15,7 +15,7 @@ PINS = {'linkhandler': ['01b70048ceb8365fbb79a00fa646d86992ec72d0c722f860b50ec14
 HELPER = '.config/4ndr0tools/dispatch/open.py'
 
 
-def build(ref, output):
+def configuration(ref):
     ref = resolve_ref(ref)
     files = {}
     for name in (*PINS, 'open.py'):
@@ -42,6 +42,11 @@ def build(ref, output):
                   description='Repair the existing link dispatchers and their document download paths.',
                   help_epilog='python3 update.py applies the file repair. Use --plan or --rollback FILE as needed.',
                   scope='Three local dispatch entry points and one configuration-owned Python helper.')
+    return ref, meta, config
+
+
+def build(ref, output):
+    ref, meta, config = configuration(ref)
     return render(ref, output, meta, config)
 
 
