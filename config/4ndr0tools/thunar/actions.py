@@ -184,7 +184,7 @@ def recent_media():
 
 def media_files(path, extensions, *, nested):
     if path.is_dir():
-        return sorted(p for p in walk(path, nested=nested) if p.is_file() and p.suffix.lower() in extensions)
+        return sorted(p for p in walk(path, nested=nested) if not p.is_symlink() and p.is_file() and p.suffix.lower() in extensions)
     if path.is_file() and path.suffix.lower() in extensions:
         return [path]
     raise ValueError(f'Unsupported media selection: {path}')
@@ -263,7 +263,7 @@ def dispatch(action, paths):
     elif action == 'compare':
         run('diffuse', '--', *args)
     elif action == 'admin-open':
-        run('gio', 'open', 'admin://'+quote(str(first), safe='/'), timeout=30)
+        run('thunar', 'admin://'+quote(str(first), safe='/'), timeout=30)
     elif action == 'admin-edit':
         if not first.is_file():
             raise ValueError('Select a file to edit')
