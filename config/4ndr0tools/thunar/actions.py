@@ -12,7 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote_to_bytes, urlsplit
 
 IMAGE = set('.jpg .jpeg .png .gif .webp .bmp .tif .tiff .svg .ico .heic .avif .auto'.split())
 VIDEO = set('.mp4 .mkv .avi .mov .wmv .ts .flv .webm .m4v'.split())
@@ -165,23 +165,52 @@ def shred(paths):
         path.rmdir()
 
 
+def local_uri_path(uri):
+    parsed = urlsplit(uri)
+    if parsed.scheme == 'file' and parsed.netloc in ('', 'localhost'):
+        path = Path(os.fsdecode(unquote_to_bytes(parsed.path)))
+        if path.is_absolute():
+            return path
+    return None
+
+
 def recent_media():
-    data = run('gio', 'list', '-u', 'recent:///', timeout=10, capture_output=True, text=True)
+    result = run('gio', 'list', '-u', '-a', 'standard::target-uri,recent::modified',
+                 'recent:///', timeout=10, capture_output=True, text=True)
     entries = []
-    for uri in data.stdout.splitlines()[:150]:
-        info = subprocess.run(['gio', 'info', '-a', 'standard::target-uri', uri],
-                              timeout=3, capture_output=True, text=True)
-        if info.returncode:
+    for line in result.stdout.splitlines():
+        fields = line.split('\t', 3)
+        if len(fields) != 4:
             continue
-        for line in info.stdout.splitlines():
-            line = line.strip()
-            if line.startswith('standard::target-uri: '):
-                parsed = urlsplit(line.split(': ', 1)[1])
-                if parsed.scheme == 'file' and parsed.netloc in ('', 'localhost'):
-                    path = Path(unquote(parsed.path))
-                    if path.is_file() and path.suffix.lower() in MEDIA:
-                        entries.append(path)
-    return list(dict.fromkeys(entries))
+        uri, _, _, attrs = fields
+        values = dict(attr.split('=', 1) for attr in attrs.split(' ') if '=' in attr)
+        target = values.get('standard::target-uri', '')
+        modified = values.get('recent::modified', '')
+        if not re.fullmatch(r'-?[0-9]+', modified):
+            continue
+        path = local_uri_path(target)
+        if path is not None and path.is_file() and path.suffix.lower() in IMAGE | VIDEO:
+            entries.append((int(modified), uri, path))
+    # GVfs exposes bookmark modification time, which is Thunar's recency,
+    # independent of the timestamps on the original media files.
+    return sorted(entries, key=lambda item: (-item[0], os.fsencode(item[2]), item[1]))
+
+
+def play_recent(selected=None):
+    entries = recent_media()
+    start = None
+    if selected:
+        if selected.startswith('recent:'):
+            # GIO may spell these virtual paths recent:/ID or recent:///ID.
+            selection = urlsplit(selected).path
+            start = next((path for _, uri, path in entries if urlsplit(uri).path == selection), None)
+            if start is None:
+                raise ValueError('Selected Recent item is no longer a playable local image or video')
+        else:
+            selected_path = local_uri_path(selected) if selected.startswith('file:') else Path(selected)
+            start = next((path for _, _, path in entries if path == selected_path), None)
+    paths = list(dict.fromkeys(path for _, _, path in entries))
+    play_ordered(paths, start=start)
 
 
 def media_files(path, extensions, *, nested):
@@ -227,6 +256,10 @@ def playdir(selected, duration=5.0, *, images_only=False):
             ranked.append((-info.st_mtime_ns, os.fsencode(path), path))
     ranked.sort()
     paths = [path for _, _, path in ranked]
+    play_ordered(paths, start=start, duration=duration)
+
+
+def play_ordered(paths, *, start=None, duration=5):
     if not paths:
         raise ValueError('No playable images or videos found')
     if start is not None and start not in paths:
@@ -359,7 +392,7 @@ def dispatch(action, paths):
         extensions = IMAGE if action == 'play-images' else MEDIA
         play(list(dict.fromkeys(p for item in paths for p in media_files(item, extensions, nested=True))))
     elif action == 'recent':
-        play(recent_media())
+        play_recent(str(paths[0]) if paths else None)
     elif action == 'queue':
         queue(paths)
     elif action in ('png', 'jpeg'):
@@ -385,6 +418,8 @@ def main():
     try:
         if hasattr(options, 'path'):
             playdir(Path(os.path.abspath(options.path)), options.duration, images_only=options.images_only)
+        elif options.action == 'recent':
+            play_recent(options.paths[0] if options.paths else None)
         else:
             dispatch(options.action, [Path(os.path.abspath(p)) for p in options.paths])
         return 0

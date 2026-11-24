@@ -36,7 +36,7 @@ class Routes(unittest.TestCase):
                         patch.object(actions, 'queue') as queue, patch.object(actions, 'convert') as convert, \
                         patch.object(actions, 'shred') as shred, patch.object(actions, 'flatten') as flatten, \
                         patch.object(actions, 'move_files') as move, patch.object(actions, 'terminal') as terminal, \
-                        patch.object(actions.os, 'chdir'), patch.object(actions, 'recent_media', return_value=[image]):
+                        patch.object(actions.os, 'chdir'), patch.object(actions, 'play_recent') as recent:
                     run.return_value.stdout = 'Mapped file disk.iso as /dev/loop4.\n'
                     path = folder if op in ('terminal','admin-open','flatten','play-dir','play-images') else iso if op=='iso' else image
                     actions.dispatch(op, [path])
@@ -50,8 +50,10 @@ class Routes(unittest.TestCase):
                         flatten.assert_called_once_with(folder)
                     elif op=='symlink':
                         self.assertEqual((dest/image.name).readlink(),image)
-                    elif op in ('play-dir','play-images','recent'):
+                    elif op in ('play-dir','play-images'):
                         play.assert_called_once_with([image])
+                    elif op=='recent':
+                        recent.assert_called_once_with(str(image))
                     else:
                         self.assertTrue(any(f.called for f in (run,wallpaper,queue,convert,shred,move,terminal)))
 
