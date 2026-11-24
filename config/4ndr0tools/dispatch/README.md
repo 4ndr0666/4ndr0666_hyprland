@@ -15,7 +15,7 @@ reviewed originals of these personal entry points.
 - Automatic routing retains MPV for video, nsxiv for images, Zathura for PDF/CBZ/CBR,
   the terminal editor for other local files and the configured browser for other
   URLs. Remote audio uses the established qndl curl queue. Local audio opens MPV.
-- The menu keeps copy, ytf, swayimg, wallpaper, document/editor/browser/lynx and
+- The menu keeps copy, ytf, feh, wallpaper, Zathura/text editor/browser/lynx and
   all MPV modes. Both yt-dlp queue choices and direct downloads use qndl.
 - TERMINAL, BROWSER and EDITOR support quoted executable paths and literal options.
   Clipboard and URL content are argv values, never generated shell programs.
@@ -33,7 +33,7 @@ waits for the selected viewer to finish before deleting its input. This delibera
 replaces the old background viewer/private-file leak with a supervised lifetime.
 Interactive applications have no arbitrary lifetime deadline. The menu's wallpaper
 daemon remains detached. A selected application that forks away from its launcher
-must retain its own input; Zathura, nsxiv and swayimg normally remain foreground.
+must retain its own input; Zathura, nsxiv and feh normally remain foreground.
 
 Wallpaper inputs persist in an owner-only content-addressed cache at
 $XDG_CACHE_HOME/4ndr0tools/dispatch (default ~/.cache/4ndr0tools/dispatch), since
@@ -43,3 +43,5 @@ entry. The updater does not delete this runtime cache, wallpaper links or data.
 Required providers depend on the chosen action. Missing programs produce a named
 error. The installer neither installs packages nor opens applications. Application
 launching and downloads remain normal user actions after installation.
+
+The image menu uses feh with mtime sorting, stable resort focus, tap zones and the selected start image. Feh discovers the selected image’s directory from --start-at. The text action asks GIO to launch the installed text.desktop from XDG application directories; if no entry exists, it uses TERMINAL and EDITOR. A failing desktop entry is reported, never silently replaced. PDF uses Zathura.

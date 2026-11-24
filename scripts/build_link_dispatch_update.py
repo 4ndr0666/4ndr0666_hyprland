@@ -22,7 +22,7 @@ def build(ref, output):
         source = 'config/4ndr0tools/dispatch/'+name
         raw = blob(ref, source)
         encoded = base64.b64encode(raw).decode()
-        pins = PINS[name] if name in PINS else ['absent']
+        pins = PINS[name] if name in PINS else ['absent', 'b30dcc8b10e25a73fa2abf6ba1e5487ff78057ac4ddd018f3a8a530335c135c6']
         files[BIN+name if name in PINS else HELPER] = {pin: encoded for pin in (*pins, sha(raw))}
     captured = json.loads(blob(ref, 'tests/fixtures/personal-paths/full-desktop-20261116/receipt-pins.json'))
     protected = set(captured['paths']) | {BIN+n for n in KNOWN_BIN_NAMES} | {
@@ -36,7 +36,7 @@ def build(ref, output):
     meta = dict(candidate=ref, hosts=['theworkpc'], loaders=[captured['loader_sha256']], files=files,
                 protected=sorted(protected-files.keys()), executable_paths=[BIN+n for n in PINS],
                 receipt_prefix='link-dispatch-review-', providers=['python3', 'curl', 'wofi', 'dmenu',
-                'wl-paste', 'wl-copy', 'qndl', 'mpv', 'zathura', 'swayimg', 'nsxiv', 'setbg', 'swaybg'])
+                'wl-paste', 'wl-copy', 'qndl', 'mpv', 'zathura', 'feh', 'gio', 'nsxiv', 'setbg', 'swaybg'])
     config = dict(candidate=ref, allow_package_install=False, required_commands=['python3', 'bash'],
                   require_prompt_toolkit=False, unchanged_status='ALREADY_REPAIRED', next_session_command=None,
                   description='Repair the existing link dispatchers and their document download paths.',

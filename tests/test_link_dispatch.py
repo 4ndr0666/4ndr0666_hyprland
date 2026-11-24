@@ -31,9 +31,9 @@ class Dispatch(unittest.TestCase):
         self.log = self.root/'calls.jsonl'
         self.env = {**os.environ, 'HOME':str(self.home), 'PATH':str(self.bin)+':/usr/bin:/bin',
                     'LOG':str(self.log), 'XDG_CACHE_HOME':str(self.home/'.cache'),
-                    'CHOICE':'copy url', 'TMPDIR':str(self.root), 'BROWSER':'browser --private',
+                    'CHOICE':'copy url', 'XDG_DATA_HOME':str(self.home/'.local/share'), 'XDG_DATA_DIRS':str(self.root/'system share'), 'TMPDIR':str(self.root), 'BROWSER':'browser --private',
                     'TERMINAL':'terminal --title test', 'EDITOR':'editor -f'}
-        for name in ('browser', 'terminal', 'mpv', 'nsxiv', 'swayimg', 'zathura', 'setbg', 'swaybg', 'qndl'):
+        for name in ('browser', 'terminal', 'mpv', 'nsxiv', 'feh', 'zathura', 'setbg', 'swaybg', 'qndl'):
             self.stub(name, 'record(sys.argv[1:])')
         self.stub('wl-copy', 'record(sys.stdin.read())')
         self.stub('wl-paste', 'print(os.environ.get("CLIP", ""), end="")')
@@ -68,7 +68,7 @@ class Dispatch(unittest.TestCase):
         for action in mod.CHOICES:
             with self.subTest(action=action):
                 self.env['CHOICE']=action
-                p=self.call('wl-handler',str(local) if action in ('PDF','vim','swayimg','setbg') else 'https://example.invalid/a')
+                p=self.call('wl-handler',str(local) if action in ('zathura','text editor','feh','setbg') else 'https://example.invalid/a')
                 self.assertEqual(p.returncode,0,p.stderr)
         queues=self.calls('qndl')
         self.assertIn(['https://example.invalid/a'],queues)
@@ -94,7 +94,7 @@ class Dispatch(unittest.TestCase):
         with mock.patch.object(mod,'dispatch') as invoke:
             for feed,provider in scenarios:
                 action,actual=mod.automatic(feed)
-                expected={'zathura':'PDF','qndl':'queue download'}.get(provider,provider)
+                expected={'zathura':'zathura','qndl':'queue download'}.get(provider,provider)
                 self.assertEqual(action,expected)
         path=self.home/'-local \'quote.MP4';path.touch()
         p=self.call('linkhandler',str(path));self.assertEqual(p.returncode,0,p.stderr)
@@ -113,7 +113,7 @@ class Dispatch(unittest.TestCase):
     def test_real_http_downloads_unique_paths_and_cleanup_failure_and_viewer_lifetime(self):
         url=self.server()
         self.stub('zathura','path=Path(sys.argv[-1]); record([str(path),path.read_text(),oct(path.parent.stat().st_mode&0o777)])')
-        self.env['CHOICE']='PDF'
+        self.env['CHOICE']='zathura'
         for _ in range(2):
             p=self.call('dmenuhandler',url+'/same.pdf?x=%2F..');self.assertEqual(p.returncode,0,p.stderr)
         rows=self.calls('zathura');self.assertEqual(len(rows),2)
@@ -148,12 +148,12 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(self.calls('zathura'),[['--',str(path)],['--',str(path)]])
         self.assertEqual(self.call('linkhandler','https://example.invalid/a;echo x').returncode,0)
         self.assertEqual(self.calls('browser'),[['--private','https://example.invalid/a;echo x']])
-        self.env['CHOICE']='PDF'
+        self.env['CHOICE']='zathura'
         for value in ('ftp://example.invalid/a.pdf','file://foreign/path.pdf','https://user:password@example.invalid/a.pdf'):
             self.assertEqual(self.call('wl-handler',value).returncode,1)
 
     def test_concurrent_documents_are_distinct_and_failed_cache_parent_is_preserved(self):
-        url=self.server();self.env['CHOICE']='PDF'
+        url=self.server();self.env['CHOICE']='zathura'
         self.stub('zathura','path=Path(sys.argv[-1]); record([str(path),path.read_text()])')
         argv=[sys.executable,'-B',str(SOURCE/'open.py'),'dmenuhandler',url+'/same.pdf']
         processes=[subprocess.Popen(argv,env=self.env,stdout=subprocess.PIPE,stderr=subprocess.PIPE) for _ in range(2)]
@@ -174,9 +174,26 @@ class Dispatch(unittest.TestCase):
             mod.dispatch('setbg',str(local),'dmenuhandler')
             self.assertTrue(launch.call_args.kwargs['start_new_session'])
             self.assertEqual(launch.call_args.args[0][0],'swaybg')
-        with mock.patch.object(mod.shutil,'which',side_effect=lambda name: None if name=='wofi' else '/bin/dmenu'),mock.patch.object(mod.subprocess,'run',return_value=subprocess.CompletedProcess([],0,'PDF\n','')) as invoke:
-            self.assertEqual(mod.menu('Open it with?',mod.CHOICES),'PDF')
+        with mock.patch.object(mod.shutil,'which',side_effect=lambda name: None if name=='wofi' else '/bin/dmenu'),mock.patch.object(mod.subprocess,'run',return_value=subprocess.CompletedProcess([],0,'zathura\n','')) as invoke:
+            self.assertEqual(mod.menu('Open it with?',mod.CHOICES),'zathura')
             self.assertEqual(invoke.call_args.args[0],['dmenu','-i','-p','Open it with?'])
+
+    def test_requested_feh_and_desktop_editor_use_literal_selected_file(self):
+        path=self.home/"quote ' image.png";path.write_bytes(b'image')
+        self.env['CHOICE']='feh'
+        self.assertEqual(self.call('dmenuhandler',str(path)).returncode,0)
+        self.assertEqual(self.calls('feh'),[['--sort','mtime','--no-jump-on-resort','--tap-zones','--start-at',str(path)]])
+        self.env['CHOICE']='text editor'
+        self.assertEqual(self.call('dmenuhandler',str(path)).returncode,0)
+        self.assertEqual(self.calls('terminal')[-1],['--title','test','-e','editor','-f','--',str(path)])
+        desktop=Path(self.env['XDG_DATA_HOME'])/'applications/text.desktop'
+        desktop.parent.mkdir(parents=True);desktop.write_text('[Desktop Entry]\nType=Application\nExec=editor %u\n')
+        self.stub('gio','record(sys.argv[1:])')
+        self.assertEqual(self.call('dmenuhandler',str(path)).returncode,0)
+        self.assertEqual(self.calls('gio'),[['launch',str(desktop),str(path)]])
+        self.stub('gio','sys.exit(5)')
+        self.assertEqual(self.call('dmenuhandler',str(path)).returncode,1)
+        self.assertEqual(len(self.calls('terminal')),1)
 
     def test_installed_shell_entry_works_when_invoked_by_bash(self):
         import shutil

@@ -18,9 +18,9 @@ import sys
 import tempfile
 from urllib.parse import unquote, urlsplit
 
-CHOICES = ('copy url', 'ytf', 'swayimg', 'mpv', 'mpv loop', 'mpv float',
+CHOICES = ('copy url', 'ytf', 'feh', 'mpv', 'mpv loop', 'mpv float',
            'queue yt-dlp', 'queue yt-dlp audio', 'queue download',
-           'PDF', 'vim', 'setbg', 'browser', 'lynx')
+           'zathura', 'text editor', 'setbg', 'browser', 'lynx')
 VIDEO = {'.mkv', '.webm', '.mp4'}
 IMAGE = {'.png', '.jpg', '.jpe', '.jpeg', '.gif', '.webp'}
 DOCUMENT = {'.pdf', '.cbz', '.cbr'}
@@ -163,10 +163,23 @@ def automatic(feed):
     if suffix in IMAGE:
         return 'nsxiv', feed
     if suffix in DOCUMENT:
-        return 'PDF', feed
+        return 'zathura', feed
     if suffix in AUDIO:
         return ('mpv', str(local)) if local else ('queue download', feed)
-    return ('vim', str(local)) if local else ('browser', feed)
+    return ('text editor', str(local)) if local else ('browser', feed)
+
+
+
+def text_desktop():
+    roots = [Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share')]
+    roots += [Path(name) for name in os.environ.get('XDG_DATA_DIRS', '/usr/local/share:/usr/share').split(':') if name]
+    for root in roots:
+        if not root.is_absolute():
+            raise ValueError('XDG data paths must be absolute')
+        path = root/'applications/text.desktop'
+        if path.is_file():
+            return path
+    return None
 
 
 def dispatch(action, feed, entry):
@@ -188,16 +201,17 @@ def dispatch(action, feed, entry):
             http_url(feed)
             argv.append('curl -LO')
         run(argv, timeout=15)
-    elif action in ('swayimg', 'nsxiv', 'PDF', 'vim', 'setbg'):
+    elif action in ('feh', 'nsxiv', 'zathura', 'text editor', 'setbg'):
         suffix = Path(unquote(urlsplit(feed).path)).suffix.lower()
-        extension = suffix if suffix in IMAGE | DOCUMENT else ('.pdf' if action == 'PDF' else '.txt')
+        extension = suffix if suffix in IMAGE | DOCUMENT else ('.pdf' if action == 'zathura' else '.txt')
         with document(feed, extension) as path:
-            if action == 'vim':
-                argv = [*terminal(), '-e', *command('EDITOR', 'vim'), '--', str(path)]
-            elif action == 'PDF':
+            if action == 'text editor':
+                desktop = text_desktop()
+                argv = ['gio', 'launch', str(desktop), str(path)] if desktop else [*terminal(), '-e', *command('EDITOR', 'vim'), '--', str(path)]
+            elif action == 'zathura':
                 argv = ['zathura', '--', str(path)]
-            elif action == 'swayimg':
-                argv = ['swayimg', '-s', 'real', '--', str(path)]
+            elif action == 'feh':
+                argv = ['feh', '--sort', 'mtime', '--no-jump-on-resort', '--tap-zones', '--start-at', str(path)]
             elif action == 'nsxiv':
                 argv = ['nsxiv', '-a', '--', str(path)]
             else:
