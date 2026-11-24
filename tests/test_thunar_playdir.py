@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import build_thunar_playdir_update as builder
 import test_thunar_wayland as prior
+import build_thunar_playdir_update as builder
 from thunar_playdir_transform import PLAYDIR_ACTION, add_playdir_action
 from thunar_wayland_transform import transform_thunar_wayland
 
