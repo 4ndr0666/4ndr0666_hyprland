@@ -43,7 +43,7 @@ def build(ref, output):
     meta['protected'] = sorted((set(meta['protected']) | {'.config/4ndr0tools/dispatch/open.py',
         '.local/bin/dmenuhandler', '.local/bin/wl-handler', '.local/bin/linkhandler',
         '.config/hypr/UserScripts/WallpaperSelect.sh', '.config/hypr/scripts/WallustAwww.sh',
-        '.config/hypr/scripts/Refresh.sh'} - {THUNAR, BACKEND})
+        '.config/hypr/scripts/Refresh.sh'}) - {THUNAR, BACKEND})
     config.update(description='Migrate the reviewed Thunar custom actions for Wayland.',
                   scope='Thunar uca.xml and the shared user-local action dispatcher.')
     transform = blob(ref, 'scripts/thunar_wayland_transform.py')
