@@ -59,6 +59,20 @@ class Receiver(unittest.TestCase):
         path=self.home/'.local/bin/wl-handler';path.write_bytes(path.read_bytes()+b'# personal edit\n')
         before=self.inventory();self.assertEqual(self.invoke()[0],1);self.assertEqual(self.inventory(),before)
 
+    def test_upgrade_from_preceding_installed_dispatcher_changes_only_helper(self):
+        previous='282ce65bfbad4a6fd39cf2949f1368fe7f456cf1'
+        paths={builder.HELPER}|{builder.BIN+name for name in builder.PINS}
+        for name in paths:
+            p=self.home/name;p.parent.mkdir(parents=True,exist_ok=True)
+            p.write_bytes(builder.blob(previous,'config/4ndr0tools/dispatch/'+p.name))
+            p.chmod(0o644 if name==builder.HELPER else 0o755)
+        before=self.inventory()
+        code,result=self.invoke();self.assertEqual(code,0,self.error)
+        after=self.inventory()
+        self.assertEqual({name for name in set(before)|set(after) if before.get(name)!=after.get(name)},{builder.HELPER})
+        self.assertEqual(self.invoke('--rollback',str(Path(result['transaction'])/'journal.json'))[0],0,self.error)
+        self.assertEqual(self.inventory(),before)
+
     def test_symlink_target_and_later_edit_are_preserved(self):
         target=self.home/builder.HELPER;target.parent.mkdir(parents=True)
         private=self.home/'private';private.write_text('preserve');target.symlink_to(private)
