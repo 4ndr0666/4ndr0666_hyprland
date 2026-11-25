@@ -13,6 +13,7 @@ from zsh_bookmark_transform import ALIAS, LF_RC, NSXIV, OUTPUTS, PROFILE, TABLES
 from zsh_startup_transform import FUNCTIONS, INPUTRC, LEGACY_INPUTRC, ZSHRC
 
 BASE = '009f67a1fd9d22b49bb9368bcb400a114d1d9f99'
+PREVIOUS_RELEASE = '25cf36a1d8f604edf73400434fd6a8b9eec2323d'
 GENERATOR = '.config/4ndr0tools/lf/shortcuts.py'
 SHORTCUTS = '.local/bin/shortcuts'
 PINS = {
@@ -37,9 +38,9 @@ def prepare_zsh_bookmarks(data, home):
     def read(path):
         parents(home, home/path)
         return repair_source(home/path)
-    def payload(path, body, pin):
+    def payload(path, body, *pins):
         encoded = base64.b64encode(body).decode()
-        meta['files'][path] = {pin:encoded, digest(body):encoded}
+        meta['files'][path] = dict.fromkeys((*pins, digest(body)), encoded)
     consumers = {
         PROFILE:lambda raw: update_profile_environment(update_profile(raw)),
         ZSHRC:update_zshrc, FUNCTIONS:update_functions,
@@ -79,8 +80,10 @@ def prepare_zsh_bookmarks(data, home):
         payload(ZSH+name, raw, 'absent')
     env = {**os.environ, 'HOME':str(home), 'ZDOTDIR':str(cfg/'zsh'), 'XDG_CONFIG_HOME':str(cfg)}
     dirs, files = [parse_bookmarks(tables[name].decode(errors='surrogateescape'), name, env, strict=True) for name in TABLES]
-    for name, content in render_shortcuts(dirs,files).items():
-        payload(ZSH+name, content.encode(errors='surrogateescape'), 'absent')
+    previous_vim = render_shortcuts(dirs, files, legacy_vim=True)['vim-shortcuts.vim']
+    for name, content in render_shortcuts(dirs, files).items():
+        pins = ('absent', digest(previous_vim.encode(errors='surrogateescape'))) if name == 'vim-shortcuts.vim' else ('absent',)
+        payload(ZSH+name, content.encode(errors='surrogateescape'), *pins)
 '''
 
 
@@ -95,10 +98,11 @@ def build(ref, output):
     ]:
         raw = blob(ref,'config/4ndr0tools/lf/'+src)
         bodies[src] = raw
-        files[name] = dict.fromkeys((before,sha(raw)),base64.b64encode(raw).decode())
+        previous = sha(blob(PREVIOUS_RELEASE,'config/4ndr0tools/lf/'+src))
+        files[name] = dict.fromkeys((before,previous,sha(raw)),base64.b64encode(raw).decode())
     meta.update(route_path=ROUTE, route_pin='0a75bd47c970e92fc0b90abe5eee4925725aa0d34969ef2bf1f2b1122ece6ce7',
                 files=files, consumer_pins=PINS, table_pins=OLD_TABLES, bm_files_result=BM_FILES_RESULT,
-                receipt_prefix='zsh-bookmarks-review-', providers=['zsh','lf','python3','fzf','rofi','dmenu','cp','mv'],
+                receipt_prefix='zsh-bookmarks-review-', providers=['zsh','lf','python3','fzf','rofi','dmenu','cp','mv','nvim'],
                 executable_paths=[SHORTCUTS,NSXIV],
                 receipt_hash_only=[*PINS,INPUTRC,*(ZSH+n for n in (*TABLES,*OUTPUTS))],
                 creation_modes={name:0o600 for name in [INPUTRC,*(ZSH+n for n in (*TABLES,*OUTPUTS))]})

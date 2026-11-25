@@ -61,6 +61,30 @@ eval ef || exit 16
             self.assertEqual(captured.read_text(),str(entry))
             self.assertFalse(list(root.rglob('unexpected')))
 
+    @unittest.skipUnless(os.environ.get('ZSH_NVIM_PROVIDER') or shutil.which('nvim'), 'Neovim provider unavailable')
+    def test_vim_map_opens_the_literal_path(self):
+        nvim = os.environ.get('ZSH_NVIM_PROVIDER') or shutil.which('nvim')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            directory = root/'a directory with <CR>'
+            directory.mkdir()
+            target = directory/"<Tab> <lt> a 'file' | \\ # %.txt"
+            target.touch()
+            maps = root/'shortcuts.vim'
+            maps.write_text(render_shortcuts([('dr',str(directory))],[('file',str(target))])['vim-shortcuts.vim'])
+            capture = root/'result'
+            driver = root/'probe.vim'
+            driver.write_text(f"""set cpoptions+=<
+execute 'source ' . fnameescape('{maps}')
+call feedkeys(":edit ;file\\<CR>", 'xt')
+call writefile([expand('%:p')], '{capture}')
+qa!
+""")
+            proc = subprocess.run([nvim,'--headless','-u','NONE','-i','NONE','-n','-S',str(driver)],
+                                  capture_output=True,text=True,timeout=15)
+            self.assertEqual(proc.returncode,0,proc.stderr)
+            self.assertEqual(capture.read_text().rstrip('\n'),str(target))
+
     def test_unmanaged_destination_aborts_before_any_output_changes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -154,6 +178,22 @@ class Receiver(unittest.TestCase):
         self.assertEqual({p for p in before.keys()|after.keys() if before.get(p)!=after.get(p)},expected)
         self.assertEqual(self.invoke()[1]['status'],'ALREADY_REPAIRED')
         self.assertEqual(self.inventory(),after)
+        journal = Path(result['transaction'])/'journal.json'
+        self.assertEqual(self.invoke('--rollback',str(journal))[0],0,self.error)
+        self.assertEqual(self.inventory(),before)
+
+    @unittest.skipUnless(os.environ.get('ZSH_PREVIOUS_ARTIFACT'), 'Previous published update unavailable')
+    def test_upgrade_from_preceding_release_changes_only_vim_generator_outputs(self):
+        next_artifact = self.artifact
+        self.artifact = Path(os.environ['ZSH_PREVIOUS_ARTIFACT'])
+        self.assertEqual(self.invoke()[0],0,self.error)
+        before = self.inventory()
+        self.artifact = next_artifact
+        code, result = self.invoke()
+        self.assertEqual(code,0,self.error)
+        after = self.inventory()
+        self.assertEqual({p for p in before.keys()|after.keys() if before.get(p)!=after.get(p)},
+                         {builder.GENERATOR,builder.ZSH+'vim-shortcuts.vim'})
         journal = Path(result['transaction'])/'journal.json'
         self.assertEqual(self.invoke('--rollback',str(journal))[0],0,self.error)
         self.assertEqual(self.inventory(),before)

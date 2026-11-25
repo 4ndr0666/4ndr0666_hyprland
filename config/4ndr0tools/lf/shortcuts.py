@@ -18,7 +18,7 @@ def lf_argument(path):
     return '"' + path.replace('\\','\\\\').replace('"','\\"') + '"'
 
 
-def render_shortcuts(dirs, files):
+def render_shortcuts(dirs, files, *, legacy_vim=False):
     seen = set()
     for name, _ in dirs + files:
         if not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', name) or name in seen:
@@ -42,8 +42,12 @@ def render_shortcuts(dirs, files):
             lf.append(f'map Zd{name}<enter> cd {lf_argument(path)}' if is_directory
                       else f'map Ze{name}<enter> $$EDITOR {arg}')
             # A command-line expression inserts an escaped filename in Vim.
-            escaped = path.replace("'", "''").replace('|', '<Bar>')
-            vim.append(f"cnoremap <expr> ;{name} fnameescape('{escaped}')")
+            escaped = path.replace("'", "''")
+            if not legacy_vim:
+                escaped = escaped.replace('<', '<lt>')
+            escaped = escaped.replace('|', '<Bar>')
+            special = '' if legacy_vim else '<special> '
+            vim.append(f"cnoremap {special}<expr> ;{name} fnameescape('{escaped}')")
     return {
         'shortcutrc': HEADER+'typeset -gA _4ndr0666_bookmark_aliases\n'+'\n'.join(aliases)+'\n',
         'shortcutenvrc': HEADER+'\n'.join(exports)+'\n',
