@@ -38,7 +38,8 @@ def render_shortcuts(dirs, files):
             ))
             exports.append(f'export {name}={arg}')
             named.append(f'hash -d {name}={arg}')
-            lf.append(f'map C{name} cd {lf_argument(path)}' if is_directory else f'map E{name} $$EDITOR {arg}')
+            lf.append(f'map Zd{name}<enter> cd {lf_argument(path)}' if is_directory
+                      else f'map Ze{name}<enter> $$EDITOR {arg}')
             # A command-line expression inserts an escaped filename in Vim.
             escaped = path.replace("'", "''").replace('|', '<Bar>')
             vim.append(f"cnoremap <expr> ;{name} fnameescape('{escaped}')")
@@ -46,7 +47,8 @@ def render_shortcuts(dirs, files):
         'shortcutrc': HEADER+'typeset -gA _4ndr0666_bookmark_aliases\n'+'\n'.join(aliases)+'\n',
         'shortcutenvrc': HEADER+'\n'.join(exports)+'\n',
         'zshnameddirrc': HEADER+'\n'.join(named)+'\n',
-        'lf-shortcutrc': HEADER+'\n'.join(lf)+'\n',
+        'lf-shortcutrc': HEADER+'# Zd + ID + Enter opens a directory. Ze + ID + Enter edits a file.\n'
+                         +'\n'.join(lf)+'\n',
         'vim-shortcuts.vim': '" '+HEADER[2:]+'\n'.join(vim)+'\n',
     }
 
