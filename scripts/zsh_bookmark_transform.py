@@ -43,8 +43,7 @@ _4ndr0666_load_shortcuts() {
 unalias ref 2>/dev/null || true
 ref() {
     "$HOME/.local/bin/shortcuts" && _4ndr0666_load_shortcuts
-}
-_4ndr0666_load_shortcuts || true'''
+}'''
 
 
 def update_aliases(data):

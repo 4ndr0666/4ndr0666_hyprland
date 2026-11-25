@@ -38,6 +38,13 @@ def update_zshrc(data):
     end = data.index(b'\n\n#           # === FUNCTIONS', start)
     data = data[:start] + b'''# Login Zsh already reads .zprofile. Non-login shells initialize it here.
 typeset _4ndr0666_config_root="${XDG_CONFIG_HOME:-$HOME/.config}/zsh"
+typeset -gA _4ndr0666_bookmark_aliases
+for _4ndr0666_alias in ${(k)_4ndr0666_bookmark_aliases}; do
+    if [[ ${aliases[$_4ndr0666_alias]} == "${_4ndr0666_bookmark_aliases[$_4ndr0666_alias]}" ]]; then
+        unalias -- "$_4ndr0666_alias"
+    fi
+done
+unset _4ndr0666_alias
 if [[ -z ${_4ndr0666_profile_ready:-} && -r "$_4ndr0666_config_root/.zprofile" ]]; then
     source "$_4ndr0666_config_root/.zprofile" 2>/dev/null
 fi
@@ -90,8 +97,10 @@ unset _4ndr0666_module _4ndr0666_config_root _4ndr0666_zdotdir
                        b'''if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/4ndr0service/tool_aliases.zsh" ]]; then
     source "${XDG_CACHE_HOME:-$HOME/.cache}/4ndr0service/tool_aliases.zsh"
 fi''')
-    data = replace_one(data, b'source <(fzf --zsh)', b'(( $+commands[fzf] )) && source <(command fzf --zsh)')
-    return replace_one(data, b'\n# bun completions\n[ -s "/home/andro/.bun/_bun" ] && source "/home/andro/.bun/_bun"', b'')
+    data = replace_one(data, b'source <(fzf --zsh)', b'if [[ -o zle && -t 0 ]] && (( $+commands[fzf] )); then source <(command fzf --zsh); fi')
+    return replace_one(data, b'\n# bun completions\n[ -s "/home/andro/.bun/_bun" ] && source "/home/andro/.bun/_bun"',
+                       b'\n# Load bookmarks after all personal functions and aliases are defined.\n'
+                       b'(( $+functions[_4ndr0666_load_shortcuts] )) && _4ndr0666_load_shortcuts || true')
 
 
 def update_functions(data):

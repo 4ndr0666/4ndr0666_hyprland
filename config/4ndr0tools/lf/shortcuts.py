@@ -31,7 +31,8 @@ def render_shortcuts(dirs, files):
             command = f'cd -- {arg} && ls -A' if is_directory else f'$EDITOR {arg}'
             value = shlex.quote(command)
             aliases.extend((
-                f'if (( ! $+aliases[{name}] )) || [[ ${{aliases[{name}]}} == "${{_4ndr0666_bookmark_aliases[{name}]:-}}" ]]; then',
+                f'if (( ! $+functions[{name}] )) && '
+                f'{{ (( ! $+aliases[{name}] )) || [[ ${{aliases[{name}]}} == "${{_4ndr0666_bookmark_aliases[{name}]:-}}" ]]; }}; then',
                 f'    alias {name}={value}',
                 f'    _4ndr0666_bookmark_aliases[{name}]={value}',
                 'fi',
