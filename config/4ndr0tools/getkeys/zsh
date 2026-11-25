@@ -1,0 +1,8 @@
+# Zsh bookmarks and directory history
+
+- Edit `~/.config/zsh/bm-dirs` and `~/.config/zsh/bm-files` to manage bookmark IDs.
+- Run `ref` after editing. It generates shortcuts and reloads the Zsh aliases, exported paths, and named directories.
+- Type a directory bookmark ID to jump and list its contents, or use `cd ~ID` with a named directory.
+- Type a file bookmark ID to open the file in your configured editor.
+- `bk` and `fwd` move through directory visits. Repeated visits retain their order.
+- `getkeys lf nsxiv vim` shows the bookmark shortcuts for those applications.

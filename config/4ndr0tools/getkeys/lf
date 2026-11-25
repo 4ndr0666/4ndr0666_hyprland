@@ -1,0 +1,42 @@
+ _  __
+| |/ _|
+| | |_
+| |  _|
+|_|_|
+
+lf is a terminal file manager written in Go, heavily inspired by ranger.
+	j / k - General Navigation: Navigate down/up in the file list
+	h / l - General Navigation: Enter parent directory / Open selected directory or file
+	g / G - Go to the top / bottom of the file list
+	Ctrl+f - General Navigation: Open fuzzy finder (fzf) for quick navigation
+	Ctrl+r - General Navigation: Reload the current directory
+	Ctrl+s - General Navigation: Toggle visibility of hidden files
+	Ctrl+e / Ctrl+y - Move the cursor down / up
+	V - Start a shell command for Neovim and wait for a file argument
+	Space - Selection (Added): Toggle selection of the current file/directory
+	v / Ctrl+l - Invert selection / Unselect all items
+	/ / ? - Search (Added): Search forward for a pattern / Search backward
+	n / N - Search (Added): Go to the next search match / Go to the previous search match
+	x - File Ops: Execute/open selected file with appropriate application
+	o / O - File Ops: Open with default mime application / Open with choice of application (mime)
+	D - File Ops: Delete selected file(s) or directory(ies) (with confirmation)
+	E - File Ops: Extract the selected archive file
+	J - Jump to a bookmarked directory through the picker
+	C / M - Copy / move selected files to a bookmarked directory after confirmation
+	Zd + directory bookmark ID + Enter - Open a bookmarked directory, for example Zdh then Enter
+	Ze + file bookmark ID + Enter - Edit a bookmarked file, for example Zebd then Enter
+	B - File Ops: Bulk rename selected files using an external editor
+	b - File Ops: Set selected image as wallpaper (requires external script)
+	A - Renaming: Rename file with cursor at the end of the filename
+	I - Renaming: Rename file with cursor at the beginning of the filename
+	i / a - Renaming: Rename file with cursor just before the extension / Rename file with cursor just after the extension
+	c - Renaming: Start a new rename operation with an empty filename
+	W - Utility: Open a new terminal window (requires $TERMINAL env var)
+	Y - Utility: Copy paths of selected file(s) to the system clipboard
+	Ctrl+n - Prepopulate a mkdir command for a new directory
+	u - Copy selected basenames to clipboard
+	$ / % / ! - Shell command / shell pipe / shell command with pause
+	~/.config/zsh/bm-dirs and bm-files - Edit these tables in Zsh, run ref, then reopen LF to load its generated lf-shortcutrc
+	Resource: lf GitHub Repository - https://github.com/gokcehan/lf
+	Resource: Documentation - https://godoc.org/github.com/gokcehan/lf
+	Resource: Man Pages - man lf
