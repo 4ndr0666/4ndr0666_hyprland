@@ -24,6 +24,8 @@ if filereadable(s:bookmark_maps)
 endif
 '''
 AFTER = 'ae5e9a4d860d444f9451424581f5acbf9a2e5c716f908496290eef4d2034cd7f'
+LIVE_BEFORE = '546d039a7b0c9ddccc81f8a92c79c637f159d48f47d9d4259ba9d2dcf779927a'
+LIVE_AFTER = '7fc0cc20aad9a82ba1ef8079cd1836a106e1ec697cfaa1022eee0d2bb8d2e3f6'
 
 PREPARE = '''
 def prepare_neovim_bookmarks(data, home):
@@ -36,10 +38,13 @@ def prepare_neovim_bookmarks(data, home):
     parents(home, home/name)
     raw = repair_source(home/name)
     original = digest(raw)
-    expected = meta['after']
+    loader = base64.b64decode(meta['loader'])
+    expected = meta['live_after'] if original in (meta['live_before'], meta['live_after']) else meta['after']
     if original in meta['before']:
         start = raw.index(b"let s:zsh_bookmarks = ")
-        raw = raw[:start] + base64.b64decode(meta['loader'])
+        raw = raw[:start] + loader
+    elif original == meta['live_before']:
+        raw += b'\\n' + loader
     elif original != expected:
         raise ValueError('Unreviewed Neovim init preserved: ' + name)
     if digest(raw) != expected:
@@ -56,7 +61,8 @@ def prepare_neovim_bookmarks(data, home):
 def build(ref, output):
     ref, meta, config = configuration(ref)
     meta.update(files={INIT: {}}, init_path=INIT, generated=GENERATED, before=BEFORE,
-                after=AFTER, loader=base64.b64encode(LOADER).decode(),
+                after=AFTER, live_before=LIVE_BEFORE, live_after=LIVE_AFTER,
+                loader=base64.b64encode(LOADER).decode(),
                 executable_paths=[], providers=['nvim'], receipt_hash_only=[INIT],
                 receipt_prefix='neovim-bookmark-loader-review-')
     meta['protected'] = sorted(set(meta['protected']) | {

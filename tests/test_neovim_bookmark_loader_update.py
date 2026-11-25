@@ -65,6 +65,22 @@ class NeovimReceiver(unittest.TestCase):
         self.assertEqual(self.invoke()[0],1)
         self.assertEqual(self.inventory(),before)
 
+    @unittest.skipUnless(os.environ.get('NEOVIM_LIVE_INIT_FIXTURE'), 'Live init.vim capture unavailable')
+    def test_restore_missing_loader_without_changing_existing_init(self):
+        raw = Path(os.environ['NEOVIM_LIVE_INIT_FIXTURE']).read_bytes()
+        self.init.write_bytes(raw)
+        before = self.inventory()
+        self.assertEqual(self.invoke('--plan')[0], 0, self.error)
+        self.assertEqual(self.inventory(), before)
+        code, result = self.invoke()
+        self.assertEqual(code, 0, self.error)
+        self.assertEqual(self.init.read_bytes(), raw + b'\n' + builder.LOADER)
+        self.assertTrue(self.report()['protected_preserved'])
+        self.assertEqual(self.invoke()[1]['status'], 'ALREADY_REPAIRED')
+        journal = Path(result['transaction'])/'journal.json'
+        self.assertEqual(self.invoke('--rollback', str(journal))[0], 0, self.error)
+        self.assertEqual(self.inventory(), before)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
