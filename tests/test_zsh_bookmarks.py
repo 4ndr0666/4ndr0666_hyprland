@@ -257,6 +257,8 @@ yy || exit 20
 YAZI_EXIT=7 yy
 [[ $? == 7 ]] || exit 22
 setopt nounset
+DIR_HISTORY_BACK=()
+DIR_HISTORY_FORWARD=()
 unset OLDPWD _DIR_HISTORY_NAVIGATING
 builtin cd -- "$HOME" || exit 23
 builtin cd -- "$TARGET" || exit 24
