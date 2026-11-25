@@ -103,7 +103,17 @@ fi''')
                        b'(( $+functions[_4ndr0666_load_shortcuts] )) && _4ndr0666_load_shortcuts || true')
 
 
+def update_directory_history(data):
+    data = replace_one(data, b'    if [[ "$PWD" == "$OLDPWD" ]]; then',
+                       b'    local previous="${OLDPWD:-}"\n    if [[ "$PWD" == "$previous" ]]; then')
+    data = replace_one(data, b'    if [[ -z "$_DIR_HISTORY_NAVIGATING" ]]; then',
+                       b'    if [[ -z "${_DIR_HISTORY_NAVIGATING:-}" ]]; then')
+    return replace_one(data, b'        if [[ -d "$OLDPWD" ]]; then\n            DIR_HISTORY_BACK+=("$OLDPWD")',
+                       b'        if [[ -d "$previous" ]]; then\n            DIR_HISTORY_BACK+=("$previous")')
+
+
 def update_functions(data):
+    data = update_directory_history(data)
     data = replace_one(data, b'braveh() {\n', b'braveh() (\n')
     data = replace_one(data, b'local tmp_db="/tmp/brave_history_${UID}.db"', b'local tmp_dir')
     data = replace_one(data, b'for cmd in sqlite3 awk fzf sed xargs; do', b'for cmd in sqlite3 awk fzf cut grep xargs mktemp; do')

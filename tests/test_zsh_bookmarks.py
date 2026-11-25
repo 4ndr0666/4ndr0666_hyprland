@@ -183,7 +183,7 @@ class Receiver(unittest.TestCase):
         self.assertEqual(self.inventory(),before)
 
     @unittest.skipUnless(os.environ.get('ZSH_PREVIOUS_ARTIFACT'), 'Previous published update unavailable')
-    def test_upgrade_from_preceding_release_changes_only_vim_generator_outputs(self):
+    def test_upgrade_from_preceding_release_updates_generator_and_history(self):
         next_artifact = self.artifact
         self.artifact = Path(os.environ['ZSH_PREVIOUS_ARTIFACT'])
         self.assertEqual(self.invoke()[0],0,self.error)
@@ -193,10 +193,21 @@ class Receiver(unittest.TestCase):
         self.assertEqual(code,0,self.error)
         after = self.inventory()
         self.assertEqual({p for p in before.keys()|after.keys() if before.get(p)!=after.get(p)},
-                         {builder.GENERATOR,builder.ZSH+'vim-shortcuts.vim'})
+                         {builder.GENERATOR,builder.ZSH+'vim-shortcuts.vim',builder.FUNCTIONS})
         journal = Path(result['transaction'])/'journal.json'
         self.assertEqual(self.invoke('--rollback',str(journal))[0],0,self.error)
         self.assertEqual(self.inventory(),before)
+
+    @unittest.skipUnless(os.environ.get('ZSH_STABLE_ARTIFACT'), 'Previous Zsh installer unavailable')
+    def test_upgrade_from_c29e3a2_changes_only_functions(self):
+        next_artifact = self.artifact
+        self.artifact = Path(os.environ['ZSH_STABLE_ARTIFACT'])
+        self.assertEqual(self.invoke()[0],0,self.error)
+        before = self.inventory()
+        self.artifact = next_artifact
+        self.assertEqual(self.invoke()[0],0,self.error)
+        after = self.inventory()
+        self.assertEqual({p for p in before.keys()|after.keys() if before.get(p)!=after.get(p)}, {builder.FUNCTIONS})
 
     def test_profile_and_repaired_helpers_in_real_zsh(self):
         self.assertEqual(self.invoke()[0],0,self.error)
@@ -225,6 +236,9 @@ class Receiver(unittest.TestCase):
             offset = funcs.index(start)
             end = funcs.index(b'\n}',offset)+2
             excerpts.append(funcs[offset:end])
+        history_start = funcs.index(b'typeset -gUa DIR_HISTORY_BACK')
+        history_end = funcs.index(b'# up: Go up N levels', history_start)
+        excerpts.append(funcs[history_start:history_end])
         isolate = self.home/'tested-functions'
         isolate.write_bytes(b'\n'.join(excerpts))
         script = r'''
@@ -242,6 +256,14 @@ yy || exit 20
 [[ $PWD == "$TARGET" ]] || exit 21
 YAZI_EXIT=7 yy
 [[ $? == 7 ]] || exit 22
+setopt nounset
+unset OLDPWD _DIR_HISTORY_NAVIGATING
+builtin cd -- "$HOME" || exit 23
+builtin cd -- "$TARGET" || exit 24
+bk && [[ $PWD == "$HOME" ]] || exit 25
+fwd && [[ $PWD == "$TARGET" ]] || exit 26
+builtin cd -- "$HOME" || exit 27
+[[ $PWD == "$HOME" && ${#DIR_HISTORY_FORWARD} == 0 ]] || exit 28
 '''
         env = {**self.env,'PATH':f'{bin_dir}:/usr/bin:/bin','XDG_DATA_HOME':str(data),
                'XDG_CACHE_HOME':str(self.home/'.cache'),'XDG_RUNTIME_DIR':str(runtime),
