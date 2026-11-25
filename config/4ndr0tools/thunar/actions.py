@@ -221,15 +221,35 @@ def media_files(path, extensions, *, nested):
     raise ValueError(f'Unsupported media selection: {path}')
 
 
+def mpv_profile_options():
+    # Named profiles are local MPV settings. Passing an unavailable name is
+    # fatal, while the action's own playback options also work on their own.
+    try:
+        result = subprocess.run(['mpv', '--profile=help'], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    if any(line.split(maxsplit=1)[:1] == [b'playdir'] for line in result.stdout.splitlines()):
+        return ('--profile=playdir',)
+    return ()
+
+
+def launch_playlist(paths, *, shuffle, duration, index=None):
+    with tempfile.TemporaryDirectory(prefix='thunar-mpv-') as temp:
+        playlist = Path(temp)/'selection.m3u'
+        # Escaped local URIs keep whitespace, newlines and percent signs literal.
+        playlist.write_text('#EXTM3U\n'+''.join(path.as_uri()+'\n' for path in paths), encoding='ascii')
+        options = ['--shuffle' if shuffle else '--shuffle=no']
+        if index is not None:
+            options.append('--playlist-start='+str(index))
+        run('mpv', *mpv_profile_options(), *options, '--image-display-duration='+str(duration),
+            '--playlist='+str(playlist))
+
+
 def play(paths):
     if not paths:
         raise ValueError('No playable files found')
-    if any('\n' in str(path) or '\r' in str(path) for path in paths):
-        raise ValueError('MPV playlist entries must be single-line paths')
-    with tempfile.TemporaryDirectory(prefix='thunar-mpv-') as temp:
-        playlist = Path(temp)/'selection.m3u'
-        playlist.write_text(''.join(str(path)+'\n' for path in paths), errors='surrogateescape')
-        run('mpv', '--profile=playdir', '--shuffle', '--image-display-duration=5', '--playlist='+str(playlist))
+    launch_playlist(paths, shuffle=True, duration=5)
 
 
 def playdir(selected, duration=5.0, *, images_only=False):
@@ -265,12 +285,7 @@ def play_ordered(paths, *, start=None, duration=5):
     if start is not None and start not in paths:
         raise ValueError('The selected item disappeared before playback')
     index = paths.index(start) if start is not None else 0
-    with tempfile.TemporaryDirectory(prefix='thunar-playdir-') as temp:
-        playlist = Path(temp)/'gallery.m3u'
-        # Escaped local URIs keep whitespace, newlines and percent signs literal.
-        playlist.write_text('#EXTM3U\n'+''.join(path.as_uri()+'\n' for path in paths), encoding='ascii')
-        run('mpv', '--profile=playdir', '--shuffle=no', '--playlist-start='+str(index),
-            '--image-display-duration='+str(duration), '--playlist='+str(playlist))
+    launch_playlist(paths, shuffle=False, duration=duration, index=index)
 
 
 def queue(selected):
