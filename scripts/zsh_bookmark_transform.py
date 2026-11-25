@@ -51,7 +51,11 @@ def update_aliases(data):
     old = [line for line in data.splitlines() if line.startswith(b"alias ref='shortcuts ") and b'/shellz/shortcutrc' in line]
     if len(old)!=1:
         raise ValueError('Expected the reviewed bookmark refresh alias')
-    return replace_one(data, old[0], REFRESH)
+    data = replace_one(data, old[0], REFRESH)
+    return replace_one(data, b'        cd "$dir" || exit\n    else\n        echo "Directory not found: $dir"', b'''        builtin cd -- "$dir"
+    else
+        print -ru2 -- "Directory not found: $dir"
+        return 1''')
 
 
 def update_profile(data):

@@ -42,11 +42,15 @@ class Generator(unittest.TestCase):
             module = root/'load.zsh'
             module.write_bytes(REFRESH)
             script = '''
+alias dd='print personal-alias'
 source "$LOADER" || exit 10
 ref || exit 11
 [[ "$dd" == "$TARGET" && "$ef" == "$ENTRY" ]] || exit 12
 [[ ~dd == "$TARGET" ]] || exit 13
-eval dd >/dev/null || exit 14
+[[ $(eval dd) == personal-alias ]] || exit 14
+unalias dd
+ref || exit 17
+eval dd >/dev/null || exit 18
 [[ "$PWD" == "$TARGET" ]] || exit 15
 eval ef || exit 16
 '''
@@ -153,6 +157,61 @@ class Receiver(unittest.TestCase):
         journal = Path(result['transaction'])/'journal.json'
         self.assertEqual(self.invoke('--rollback',str(journal))[0],0,self.error)
         self.assertEqual(self.inventory(),before)
+
+    def test_profile_and_repaired_helpers_in_real_zsh(self):
+        self.assertEqual(self.invoke()[0],0,self.error)
+        bin_dir = self.home/'.local/bin'
+        data = self.home/'data'
+        runtime = self.home/'runtime'
+        target = self.home/'target directory'
+        temp = self.home/'tmp'
+        for directory in (runtime,target,temp):
+            directory.mkdir()
+        clipboard = self.home/'clipboard'
+        argv = self.home/'package-argv'
+        provider = {
+            'wl-copy': 'cat > "$CLIPBOARD"',
+            'wl-paste': 'printf "%s" "$CLIP_INPUT"',
+            'paru': 'printf "%s\\n" "$@" > "$PACKAGE_ARGV"',
+            'yazi': 'for arg do case "$arg" in --cwd-file=*) printf "%s" "$TARGET" > "${arg#*=}";; esac; done\nexit "${YAZI_EXIT:-0}"',
+        }
+        for name, impl in provider.items():
+            binary = bin_dir/name
+            binary.write_text('#!/bin/sh\n'+impl+'\n')
+            binary.chmod(0o755)
+        funcs = (self.home/builder.FUNCTIONS).read_bytes()
+        excerpts = []
+        for start in (b'cpath() {',b'cleanlist() {',b'function yy() {'):
+            offset = funcs.index(start)
+            end = funcs.index(b'\n}',offset)+2
+            excerpts.append(funcs[offset:end])
+        isolate = self.home/'tested-functions'
+        isolate.write_bytes(b'\n'.join(excerpts))
+        script = r'''
+source "$PROFILE" || exit 10
+source "$PROFILE" || exit 11
+[[ $_4ndr0666_profile_ready == 1 && $INPUTRC == "$XDG_CONFIG_HOME/zsh/inputrc" ]] || exit 12
+[[ $LD_LIBRARY_PATH == "$XDG_DATA_HOME/lib:/usr/local/lib:/tmp/other lib" ]] || exit 13
+source "$HELPERS" || exit 14
+cpath 'sample\file' || exit 15
+[[ $(<"$CLIPBOARD") == "$PWD/sample\file" ]] || exit 16
+cleanlist <<< 1 || exit 17
+[[ $(<"$PACKAGE_ARGV") == $'-S\n--needed\n--\nlf\nextra/rofi' ]] || exit 18
+CLIP_INPUT=--noconfirm cleanlist <<< 1 && exit 19
+yy || exit 20
+[[ $PWD == "$TARGET" ]] || exit 21
+YAZI_EXIT=7 yy
+[[ $? == 7 ]] || exit 22
+'''
+        env = {**self.env,'PATH':f'{bin_dir}:/usr/bin:/bin','XDG_DATA_HOME':str(data),
+               'XDG_CACHE_HOME':str(self.home/'.cache'),'XDG_RUNTIME_DIR':str(runtime),
+               'LD_LIBRARY_PATH':'/tmp/other lib:/usr/local/lib::/tmp/other lib','TMPDIR':str(temp),
+               'PROFILE':str(self.home/builder.PROFILE),'HELPERS':str(isolate),'TARGET':str(target),
+               'WAYLAND_DISPLAY':'wayland-fixture','CLIPBOARD':str(clipboard),
+               'PACKAGE_ARGV':str(argv),'CLIP_INPUT':'lf=42, extra/rofi'}
+        result = subprocess.run(['zsh','-fc',script],env=env,cwd=self.home,capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual(list(temp.iterdir()),[])
 
     def test_unsupported_source_and_destination_leave_everything_intact(self):
         profile = self.home/builder.PROFILE

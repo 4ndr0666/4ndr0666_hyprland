@@ -22,9 +22,12 @@ else
     export INPUTRC="$XDG_CONFIG_HOME/shell/inputrc"
 fi''')
     data = replace_one(data, b'export LD_LIBRARY_PATH="$XDG_DATA_HOME/lib:/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"', b'''typeset -aU _4ndr0666_library_path
-_4ndr0666_library_path=("$XDG_DATA_HOME/lib" /usr/local/lib "${(@s.:.)LD_LIBRARY_PATH}")
-export LD_LIBRARY_PATH="${(j.:.)_4ndr0666_library_path:#}"
-unset _4ndr0666_library_path''')
+_4ndr0666_library_path=("$XDG_DATA_HOME/lib" /usr/local/lib)
+for _4ndr0666_library_dir in "${(@s.:.)LD_LIBRARY_PATH}"; do
+    [[ -n "$_4ndr0666_library_dir" ]] && _4ndr0666_library_path+=("$_4ndr0666_library_dir")
+done
+export LD_LIBRARY_PATH="${(j.:.)_4ndr0666_library_path}"
+unset _4ndr0666_library_path _4ndr0666_library_dir''')
     return data + b'\n# Local to this shell so new shells can still initialize their environment.\ntypeset -g _4ndr0666_profile_ready=1\n'
 
 
@@ -71,7 +74,7 @@ unset _4ndr0666_module _4ndr0666_config_root _4ndr0666_zdotdir
   fi
   command mkdir -p -- "$cache_dir" || return
   stage=$(command mktemp "$cache_dir/.dynamic_scr_dirs.XXXXXX") || return
-  if ! command find "$scr_root" -type d -not -path '*/.git/*' > "$stage" ||
+  if ! command find "$scr_root" -type d \\( -name .git -prune -o -print \\) > "$stage" ||
      [[ ! -s "$stage" ]] || ! command mv -fT -- "$stage" "$cache_file"; then
     command rm -f -- "$stage"
     print -ru2 -- "Script path cache rebuild failed: $cache_file"
@@ -133,6 +136,49 @@ def update_functions(data):
         print -ru2 -- 'Failed to copy the path to the clipboard.'
         return 1
     fi
+}''' + data[end:]
+    start = data.index(b'cleanlist() {\n')
+    end = data.index(b'\n\n\n################################', start)
+    data = data[:start] + b'''cleanlist() {
+    emulate -L zsh
+    setopt pipe_fail extended_glob
+    local -a clipboard_read clipboard_write packages
+    local raw package pkg_manager log_dir
+    if [[ -n ${WAYLAND_DISPLAY:-} ]] && (( $+commands[wl-paste] && $+commands[wl-copy] )); then
+        clipboard_read=(wl-paste)
+        clipboard_write=(wl-copy)
+    elif [[ -n ${DISPLAY:-} ]] && (( $+commands[xclip] )); then
+        clipboard_read=(xclip -selection clipboard -o)
+        clipboard_write=(xclip -selection clipboard)
+    else
+        print -ru2 -- 'No clipboard provider for this session.'
+        return 1
+    fi
+    raw=$(command "${clipboard_read[@]}" | tr ',' '\\n' | sed -E 's/=.*//') || return
+    packages=(${=raw})
+    if (( ! ${#packages} )); then
+        print -ru2 -- 'No package names were found in the clipboard.'
+        return 1
+    fi
+    for package in "${packages[@]}"; do
+        if [[ $package != [[:alnum:]@._+][[:alnum:]@._+/-]# ]]; then
+            print -ru2 -- "Invalid package name: $package"
+            return 1
+        fi
+    done
+    print -r -- "Cleaned package list: ${(j: :)packages}"
+    print -rn -- "${(j: :)packages}" | command "${clipboard_write[@]}" || return
+    log_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+    command mkdir -p -- "$log_dir" || return
+    print -r -- "$(date '+%Y-%m-%d %H:%M:%S') - ${(j: :)packages}" >> "$log_dir/cleanlist.log" || return
+    print -r -- 'Select the package manager to use:'
+    select pkg_manager in paru yay pacman; do
+        case $pkg_manager in
+            paru|yay) command "$pkg_manager" -S --needed -- "${packages[@]}"; return $? ;;
+            pacman) command sudo pacman -S --needed -- "${packages[@]}"; return $? ;;
+            *) print -ru2 -- 'Choose a listed package manager.' ;;
+        esac
+    done
 }''' + data[end:]
     start = data.index(b'function yy() {\n')
     end = data.index(b'\n}', start) + 2

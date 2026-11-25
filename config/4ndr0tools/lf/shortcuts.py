@@ -29,7 +29,13 @@ def render_shortcuts(dirs, files):
         for name, path in entries:
             arg = shlex.quote(path)
             command = f'cd -- {arg} && ls -A' if is_directory else f'$EDITOR {arg}'
-            aliases.append(f'alias {name}={shlex.quote(command)}')
+            value = shlex.quote(command)
+            aliases.extend((
+                f'if (( ! $+aliases[{name}] )) || [[ ${{aliases[{name}]}} == "${{_4ndr0666_bookmark_aliases[{name}]:-}}" ]]; then',
+                f'    alias {name}={value}',
+                f'    _4ndr0666_bookmark_aliases[{name}]={value}',
+                'fi',
+            ))
             exports.append(f'export {name}={arg}')
             named.append(f'hash -d {name}={arg}')
             lf.append(f'map C{name} cd {lf_argument(path)}' if is_directory else f'map E{name} $$EDITOR {arg}')
@@ -37,7 +43,7 @@ def render_shortcuts(dirs, files):
             escaped = path.replace("'", "''").replace('|', '<Bar>')
             vim.append(f"cnoremap <expr> ;{name} fnameescape('{escaped}')")
     return {
-        'shortcutrc': HEADER+'\n'.join(aliases)+'\n',
+        'shortcutrc': HEADER+'typeset -gA _4ndr0666_bookmark_aliases\n'+'\n'.join(aliases)+'\n',
         'shortcutenvrc': HEADER+'\n'.join(exports)+'\n',
         'zshnameddirrc': HEADER+'\n'.join(named)+'\n',
         'lf-shortcutrc': HEADER+'\n'.join(lf)+'\n',
