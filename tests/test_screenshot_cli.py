@@ -15,7 +15,7 @@ PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42m
 
 class Capture(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.home=Path(self.tmp.name)/"home user's";self.home.mkdir();self.bin=self.home/'bin';self.bin.mkdir();self.calls=self.home/'calls';self.dir=self.home/'Screenshots';self.dir.mkdir();self.sentinel=self.dir/'existing screenshot.png';self.sentinel.write_bytes(b'keep original');self.clipboard=self.home/'clipboard';self.clipboard.write_bytes(b'previous clipboard')
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.home=Path(self.tmp.name)/"home user's";self.home.mkdir();self.bin=self.home/'bin';self.bin.mkdir();self.calls=self.home/'calls';self.dir=self.home/'Pictures/screenshots';self.dir.mkdir(parents=True);self.sentinel=self.dir/'existing screenshot.png';self.sentinel.write_bytes(b'keep original');self.clipboard=self.home/'clipboard';self.clipboard.write_bytes(b'previous clipboard')
         helper=self.bin/'fake';helper.write_text('''#!/usr/bin/python3
 import os,sys,json,base64
 from pathlib import Path
@@ -51,6 +51,22 @@ if name=='swappy':
     def log(self):return [json.loads(x) for x in self.calls.read_text().splitlines()] if self.calls.exists() else []
     def captures(self):return [p for p in self.dir.iterdir() if p!=self.sentinel]
     def assert_preserved(self):self.assertEqual(self.sentinel.read_bytes(),b'keep original');self.assertFalse(list(self.dir.glob('.screenshot.*')))
+    def test_area_creates_exact_directory_and_preserves_old_captures(self):
+        self.sentinel.unlink()
+        self.dir.rmdir()
+        self.dir.parent.rmdir()
+        for old in (self.home/'Screenshots', self.home/'Pictures/Screenshots'):
+            old.mkdir(parents=True)
+            (old/'old.png').write_bytes(b'old capture')
+        result = self.invoke('--area')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        capture, = self.captures()
+        self.assertEqual(capture.read_bytes(), PNG)
+        self.assertEqual(self.clipboard.read_bytes(), PNG)
+        for old in (self.home/'Screenshots', self.home/'Pictures/Screenshots'):
+            self.assertEqual(list(old.iterdir()), [old/'old.png'])
+            self.assertEqual((old/'old.png').read_bytes(), b'old capture')
+
     def test_all_seven_modes_preserve_their_capture_and_clipboard_contracts(self):
         for mode in ['--now','--in5','--in10','--win','--active','--area','--swappy']:
             with self.subTest(mode=mode):
@@ -105,7 +121,7 @@ if name=='swappy':
         finally:
             if p.poll() is None:os.killpg(p.pid,signal.SIGKILL);p.communicate(timeout=3)
     def test_help_and_invalid_options_never_query_or_capture(self):
-        p=self.invoke('--help');self.assertEqual(p.returncode,0);self.assertIn('Common commands:',p.stdout);p=self.invoke('--unknown');self.assertEqual(p.returncode,2);self.assertEqual(self.log(),[]);self.assertEqual(self.captures(),[])
+        p=self.invoke('--help');self.assertEqual(p.returncode,0);self.assertIn('Common commands:',p.stdout);self.assertIn('~/Pictures/screenshots',p.stdout);p=self.invoke('--unknown');self.assertEqual(p.returncode,2);self.assertEqual(self.log(),[]);self.assertEqual(self.captures(),[])
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

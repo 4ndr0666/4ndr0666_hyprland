@@ -19,7 +19,7 @@ Common commands:
   ScreenShot.sh --active
   ScreenShot.sh --in5
 
-Screenshots are saved in ~/Screenshots. Swappy mode remains clipboard-only
+Screenshots are saved in ~/Pictures/screenshots. Swappy mode remains clipboard-only
 unless clipboard copying fails, when the capture is saved there for recovery.
 HELP
 }
@@ -41,7 +41,7 @@ case "$mode" in --win|--active) require hyprctl; require jq ;; --area|--swappy) 
 scripts="$HOME/.config/hypr/scripts"
 icons="$HOME/.config/swaync/icons"
 images="$HOME/.config/swaync/images"
-dir="$HOME/Screenshots"
+dir="$HOME/Pictures/screenshots"
 temporary=''
 cleanup() { if [[ -n "$temporary" ]]; then rm -f -- "$temporary"; fi; }
 trap cleanup EXIT

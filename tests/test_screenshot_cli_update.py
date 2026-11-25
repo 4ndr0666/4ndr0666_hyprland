@@ -26,7 +26,7 @@ class Receiver(unittest.TestCase):
         if not os.environ.get('SCREENSHOT_CLI_ARTIFACT'):builder.build('HEAD',cls.artifact)
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.home=Path(self.tmp.name)/"home user's";self.root=self.home/'.config/hypr';(self.root/'scripts').mkdir(parents=True)
-        self.file=self.root/'scripts/ScreenShot.sh';self.file.write_bytes((ROOT/builder.FIX/'ScreenShot.sh').read_bytes());self.file.chmod(0o755)
+        self.file=self.root/'scripts/ScreenShot.sh';self.file.write_bytes(builder.blob(builder.INSTALLED,builder.SCRIPT));self.file.chmod(0o755)
         (self.root/'hyprland.lua').write_bytes((ROOT/'tests/fixtures/personal-paths/idle-origin-desktop/hyprland.lua').read_bytes());(self.root/'hypridle.conf').write_text('personal policy\n')
         self.env={**os.environ,'HOME':str(self.home),'XDG_STATE_HOME':str(self.home/'.local/state'),'PYTHONDONTWRITEBYTECODE':'1'};self.before=self.inventory()
     def inventory(self):return {str(p.relative_to(self.root)):(p.read_bytes(),p.stat().st_mode&0o777) for p in self.root.rglob('*') if p.is_file() and not p.is_symlink()}
@@ -50,6 +50,16 @@ class Receiver(unittest.TestCase):
     def test_repeat_and_guarded_rollback_restore_original_bytes_and_mode(self):
         code,j=self.invoke();self.assertEqual(code,0,self.error);after=self.inventory();journal=str(Path(j['transaction'])/'journal.json');code,j=self.invoke();self.assertEqual(code,0,self.error);self.assertEqual(j['status'],'ALREADY_REPAIRED');self.assertEqual(self.inventory(),after)
         code,j=self.invoke('--rollback',journal);self.assertEqual(code,0,self.error);self.assertEqual(self.inventory(),self.before)
+    def test_original_desktop_capture_still_upgrades(self):
+        self.file.write_bytes((ROOT/builder.FIX/'ScreenShot.sh').read_bytes())
+        before = self.inventory()
+        code, result = self.invoke()
+        self.assertEqual(code, 0, self.error)
+        self.assertEqual(self.file.read_bytes(), (ROOT/builder.SCRIPT).read_bytes())
+        journal = Path(result['transaction'])/'journal.json'
+        self.assertEqual(self.invoke('--rollback', str(journal))[0], 0, self.error)
+        self.assertEqual(self.inventory(), before)
+
     def test_unknown_edit_is_preserved_and_receipt_is_still_returned(self):
         self.file.write_bytes(self.file.read_bytes()+b'# newer personal edit\n');before=self.inventory();code,j=self.invoke();self.assertEqual(code,1);self.assertEqual(self.inventory(),before);self.assertEqual(self.report()['installation']['status'],'PRECHECK_STOPPED')
     def test_symlink_hardlink_and_nonexecutable_script_preserve_all_user_state(self):
