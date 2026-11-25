@@ -114,7 +114,7 @@ if [[ "$mode" != --swappy ]]; then publish; fi
 copy_status=0
 if [[ "$mode" == --active ]]; then
     notice "Saved to $destination."
-elif ! wl-copy <"$temporary"; then
+elif ! wl-copy --type image/png <"$temporary"; then
     copy_status=1
     if [[ -z "$destination" ]]; then publish; fi
     notice "Saved to $destination; clipboard copy failed."

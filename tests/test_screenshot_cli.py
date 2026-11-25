@@ -75,6 +75,8 @@ if name=='swappy':
                 if new:self.assertEqual(next(iter(new)).read_bytes(),PNG);self.assertEqual(next(iter(new)).stat().st_mode&0o777,0o600)
                 self.assertEqual(self.clipboard.read_bytes(),b'previous clipboard' if mode=='--active' else PNG)
                 calls=self.log();self.assertIn(['Sounds.sh','--screenshot'],calls)
+                copies = [call for call in calls if call[0] == 'wl-copy']
+                self.assertEqual(copies, [] if mode == '--active' else [['wl-copy', '--type', 'image/png']])
                 self.assertEqual(sum(c[0]=='sleep' for c in calls),5 if mode=='--in5' else 10 if mode=='--in10' else 0)
                 if mode in ['--active','--win']:self.assertEqual(next(c for c in calls if c[0]=='grim')[1:3],['-g','-20,4 30x40'])
                 self.assert_preserved()
