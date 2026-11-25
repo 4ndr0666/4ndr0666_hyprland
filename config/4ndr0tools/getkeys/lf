@@ -17,7 +17,7 @@ lf is a terminal file manager written in Go, heavily inspired by ranger.
 	v / Ctrl+l - Invert selection / Unselect all items
 	/ / ? - Search (Added): Search forward for a pattern / Search backward
 	n / N - Search (Added): Go to the next search match / Go to the previous search match
-	x - File Ops: Execute/open selected file with appropriate application
+	x / X - Run the selected file as a shell command / run and wait for a keypress
 	o / O - File Ops: Open with default mime application / Open with choice of application (mime)
 	D - File Ops: Delete selected file(s) or directory(ies) (with confirmation)
 	E - File Ops: Extract the selected archive file
@@ -32,9 +32,10 @@ lf is a terminal file manager written in Go, heavily inspired by ranger.
 	i / a - Renaming: Rename file with cursor just before the extension / Rename file with cursor just after the extension
 	c - Renaming: Start a new rename operation with an empty filename
 	W - Utility: Open a new terminal window (requires $TERMINAL env var)
-	Y - Utility: Copy paths of selected file(s) to the system clipboard
+	U - Utility: Copy selected paths to the system clipboard
 	Ctrl+n - Prepopulate a mkdir command for a new directory
 	u - Copy selected basenames to clipboard
+	T - Open nsxiv thumbnail mode for the current directory
 	$ / % / ! - Shell command / shell pipe / shell command with pause
 	~/.config/zsh/bm-dirs and bm-files - Edit these tables in Zsh, run ref, then reopen LF to load its generated lf-shortcutrc
 	Resource: lf GitHub Repository - https://github.com/gokcehan/lf
