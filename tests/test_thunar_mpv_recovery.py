@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import build_thunar_mpv_recovery as builder
 import test_thunar_recent as recent
 import test_link_dispatch_update as receiver
+import build_thunar_mpv_recovery as builder
 
 actions = recent.actions
 
