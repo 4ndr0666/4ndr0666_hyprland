@@ -43,7 +43,8 @@ def build(ref, output):
     meta.update(files=files, lf_path=LF, lf_pins=[LF_BASE, LF_RESULT], executable_paths=[ROUTE],
                 receipt_prefix='lf-bookmark-review-', providers=['lf', 'fzf', 'python3', 'cp', 'mv'])
     meta['protected'] = sorted((set(meta['protected']) | {
-        '.config/4ndr0tools/dispatch/open.py', '.config/Thunar/uca.xml',
+        '.config/4ndr0tools/dispatch/open.py', '.local/bin/linkhandler',
+        '.local/bin/dmenuhandler', '.local/bin/wl-handler', '.config/Thunar/uca.xml',
         '.config/4ndr0tools/thunar/actions.py', '.config/Thunar/scripts/playdir.sh',
         '.config/hypr/UserScripts/WallpaperSelect.sh', '.config/hypr/scripts/WallustAwww.sh',
         '.config/hypr/scripts/Refresh.sh', '.config/lf/shortcutrc', '.config/shell/bm-dirs',
