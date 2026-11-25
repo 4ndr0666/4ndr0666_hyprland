@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Build the guarded cutover for theworkpc's bookmarks and their consumers."""
+import argparse
+import base64
+import json
+from pathlib import Path
+
+from build_link_dispatch_update import configuration
+from build_rofibeats_update import blob, render, sha
+from build_lf_bookmark_update import HELPER, LF_RESULT, ROUTE
+from zsh_bookmark_transform import ALIAS, LF_RC, NSXIV, OUTPUTS, PROFILE, TABLES, ZSH
+
+from zsh_startup_transform import FUNCTIONS, INPUTRC, LEGACY_INPUTRC, ZSHRC
+
+BASE = '009f67a1fd9d22b49bb9368bcb400a114d1d9f99'
+GENERATOR = '.config/4ndr0tools/lf/shortcuts.py'
+SHORTCUTS = '.local/bin/shortcuts'
+PINS = {
+    PROFILE: ('d25bd44d71b3c9e6e1cd6be7f872d5fe2f669ec29b2bde2ed9775c3b4ef47506','8c42a17500c6b215b2c42133f57c685692dcd9b12af2c960c30bad5357dc9e52'),
+    ZSHRC: ('baa1f6458d7991d1aac80f71358de534c933e67f21d78f2eaa6f39bc4048888b','f6857c3ae7b59634a77c3b57ea3c493e2a75a3f76a4ca0321f2c8b02f7388579'),
+    FUNCTIONS: ('39ca0e4ef0e9f53a82ed083731095abcac7eb68422bd7fdb713ef58faa4ec1e9','aff010cf3b1a2ea5bda1148a853122cf376bb5d0633bd1da7a6355104099d8b4'),
+    ALIAS: ('1fd2e4962488a7e0340bdb8d3a43356dea421df212110a9363dec259520175cb','8e98527b15227bc402b572d699b062346c72346faa3fd9cbdc9b92cea94ee1e8'),
+    NSXIV: ('ab7753e7b68e85fdea2be6dacf1a2d1fa4718e054b1a23d5e08ca5e3efe9060b','aefe325750787c25fe48ed89c5c68b0bc2a1497babec1d1bb3d19042e970ba0d'),
+    LF_RC: (LF_RESULT,'f6b2c6fa736d29a0b4224715b394eaf620c05cf8e7c59163b030a6e20df9b2db'),
+}
+OLD_TABLES = {
+    'bm-dirs':'d3e23193aaa66d2702820c1f054f27d6ab5762ed3941f19cb265e7333e703eb4',
+    'bm-files':'c541d50f43fe9dfbed630dc84d8d7d45db23655d8c766e8209e892a876efdf80',
+}
+BM_FILES_RESULT = 'ba6e9310fda4dcf586b71447577a355b5ea4b5dab524b9a4815fc4733b86e0b6'
+PREPARE = '''
+def prepare_zsh_bookmarks(data, home):
+    meta = data['metadata']
+    cfg = home/'.config'
+    if Path(os.environ.get('XDG_CONFIG_HOME') or cfg) != cfg:
+        raise ValueError('Update targets the reviewed ~/.config layout')
+    def read(path):
+        parents(home, home/path)
+        return repair_source(home/path)
+    def payload(path, body, pin):
+        encoded = base64.b64encode(body).decode()
+        meta['files'][path] = {pin:encoded, digest(body):encoded}
+    consumers = {
+        PROFILE:lambda raw: update_profile_environment(update_profile(raw)),
+        ZSHRC:update_zshrc, FUNCTIONS:update_functions,
+        ALIAS:update_aliases, LF_RC:update_lfrc, NSXIV:update_nsxiv,
+    }
+    for name, transform in consumers.items():
+        raw = read(name)
+        pin = digest(raw)
+        before, after = meta['consumer_pins'][name]
+        if pin == before:
+            raw = transform(raw)
+        elif pin != after:
+            raise ValueError('Unreviewed configuration preserved: ' + name)
+        if digest(raw) != after:
+            raise ValueError('Unexpected transformed content: ' + name)
+        payload(name, raw, pin)
+    try:
+        legacy_input = read(LEGACY_INPUTRC)
+    except FileNotFoundError:
+        pass
+    else:
+        payload(INPUTRC, legacy_input, 'absent')
+    tables = {}
+    for name in TABLES:
+        legacy = '.config/shell/'+name
+        raw = read(legacy)
+        if digest(raw) != meta['table_pins'][name]:
+            raise ValueError('Unreviewed bookmark table preserved: ' + legacy)
+        if name == 'bm-files':
+            raw = move_file_bookmarks(raw)
+            if digest(raw) != meta['bm_files_result']:
+                raise ValueError('Unexpected bookmark target rewrite')
+        tables[name] = raw
+        payload(ZSH+name, raw, 'absent')
+    env = {**os.environ, 'HOME':str(home), 'ZDOTDIR':str(cfg/'zsh'), 'XDG_CONFIG_HOME':str(cfg)}
+    dirs, files = [parse_bookmarks(tables[name].decode(errors='surrogateescape'), name, env, strict=True) for name in TABLES]
+    for name, content in render_shortcuts(dirs,files).items():
+        payload(ZSH+name, content.encode(errors='surrogateescape'), 'absent')
+'''
+
+
+def build(ref, output):
+    ref, meta, config = configuration(ref)
+    files = {name:{} for name in (*PINS, *(ZSH+n for n in (*TABLES,*OUTPUTS)))}
+    bodies = {}
+    for name, src, before in [
+        (HELPER,'bookmarks.py',sha(blob(BASE,'config/4ndr0tools/lf/bookmarks.py'))),
+        (GENERATOR,'shortcuts.py','absent'),
+        (SHORTCUTS,'shortcuts','2b5210c9e92bad6dcb4a6755cf83b93447ceb9592631a49fa2ba784007fe6454'),
+    ]:
+        raw = blob(ref,'config/4ndr0tools/lf/'+src)
+        bodies[src] = raw
+        files[name] = dict.fromkeys((before,sha(raw)),base64.b64encode(raw).decode())
+    meta.update(files=files, consumer_pins=PINS, table_pins=OLD_TABLES, bm_files_result=BM_FILES_RESULT,
+                receipt_prefix='zsh-bookmarks-review-', providers=['zsh','lf','python3','fzf','rofi','dmenu','cp','mv'],
+                executable_paths=[SHORTCUTS,NSXIV],
+                receipt_hash_only=[*PINS,INPUTRC,*(ZSH+n for n in (*TABLES,*OUTPUTS))],
+                creation_modes={name:0o600 for name in [INPUTRC,*(ZSH+n for n in (*TABLES,*OUTPUTS))]})
+    meta['protected'] = sorted((set(meta['protected']) | {
+        '.config/4ndr0tools/dispatch/open.py', '.local/bin/linkhandler', '.local/bin/dmenuhandler', '.local/bin/wl-handler',
+        '.config/Thunar/uca.xml', '.config/Thunar/scripts/playdir.sh', '.config/4ndr0tools/thunar/actions.py',
+        '.config/hypr/UserScripts/WallpaperSelect.sh', '.config/hypr/scripts/WallustAwww.sh',
+        '.config/hypr/scripts/Refresh.sh', '.config/lf/shortcutrc', '.config/nvim/shortcuts.vim', ROUTE,
+        *(f'.config/shell/{name}' for name in (*TABLES, *OUTPUTS[:3])),
+        *(f'.config/shellz/{name}' for name in (*TABLES, *OUTPUTS[:3])),
+        LEGACY_INPUTRC
+    }) - files.keys())
+    config.update(description='Consolidate the reviewed bookmark tables and consumers under Zsh.',
+                  scope='Zsh startup and reviewed helpers, canonical bookmark files, LF and nsxiv call sites.')
+    # Reuse the same parser and renderer as the installed tools. Only load
+    # their checked-in definitions, and keep the updater's main untouched.
+    parser = bodies['bookmarks.py'].split(b'\ndef main():',1)[0]
+    renderer = bodies['shortcuts.py'].split(b'\ndef update_outputs(',1)[0]
+    renderer = renderer.replace(b'from bookmarks import read_bookmarks\n',b'',1)
+    transform = blob(ref,'scripts/zsh_bookmark_transform.py')
+    startup = blob(ref,'scripts/zsh_startup_transform.py')
+    startup = startup.replace(b'from zsh_bookmark_transform import ZSH, replace_one\n',b'',1)
+    extra = b'\n'.join((b'',parser,renderer,transform,startup,PREPARE.encode()))
+    return render(ref,output,meta,config,extra=extra,main='file_repair_main(DATA, prepare_zsh_bookmarks)')
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-ref',required=True)
+    parser.add_argument('--output',type=Path,required=True)
+    args=parser.parse_args()
+    print(json.dumps(build(args.source_ref,args.output),indent=2))

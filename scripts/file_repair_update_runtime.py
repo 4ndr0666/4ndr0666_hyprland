@@ -32,7 +32,10 @@ def file_repair_main(data, prepare=None):
         return file_repair_select(data,config,home)
     if len(sys.argv)>1:return main(data['config'],select)
     home=Path.home().resolve(strict=True);blobs={}
+    private = set(data['metadata'].get('receipt_hash_only', ()))
     for name in data['metadata']['files']:
+        if name in private:
+            continue
         try:parents(home,home/name);blobs['before/'+name]=repair_source(home/name)
         except (OSError,ValueError):pass  # Selector still refuses unknown/unsafe input before writes.
     output,errors=io.StringIO(),io.StringIO()
@@ -44,7 +47,9 @@ def file_repair_main(data, prepare=None):
             for name,row in payload.items():
                 raw=repair_source(home/name)
                 if digest(raw)!=row['sha256']:raise ValueError('Installed repair source changed: '+name)
-                blobs['installed/'+name]=raw;report['installed'][name]=identity(home/name)
+                if name not in private:
+                    blobs['installed/'+name]=raw
+                report['installed'][name]=identity(home/name)
             report['protected_before']=data['_selected']['anchors'];report['protected_after']={name:identity(home/name) for name in report['protected_before']}
             report['protected_preserved']=report['protected_before']==report['protected_after']
             if not report['protected_preserved']:code=3

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -38,10 +39,14 @@ def resolve_path(raw, env):
     return raw
 
 
-def read_bookmarks(source, env):
+def read_bookmarks(source, env, *, strict=False):
+    return parse_bookmarks(source.read_text(errors='surrogateescape'), source.name, env, strict=strict)
+
+
+def parse_bookmarks(text, name, env, *, strict=False):
     entries = []
     errors = []
-    for number, line in enumerate(source.read_text(errors='surrogateescape').split('\n'), 1):
+    for number, line in enumerate(text.split('\n'), 1):
         line = line.strip()
         if not line or line.startswith('#'):
             continue
@@ -51,7 +56,9 @@ def read_bookmarks(source, env):
                 raise ValueError('Invalid bookmark label')
             entries.append((label, resolve_path(raw, env)))
         except ValueError as error:
-            errors.append(f'{source.name}:{number}: {error}')
+            errors.append(f'{name}:{number}: {error}')
+    if strict and errors:
+        raise ValueError('\n'.join(errors))
     for error in errors:
         print(error, file=sys.stderr)
     if not entries:
@@ -59,18 +66,27 @@ def read_bookmarks(source, env):
     return entries
 
 
-def choose(entries, action):
+def choose(entries, action, *, graphical=False):
     # The picker identifies a displayed record. A returned string never becomes
     # a command or a new filesystem path.
     rows = {os.fsencode(f'{index}  {label}  {path}'):path
             for index, (label, path) in enumerate(entries, 1)}
-    result = subprocess.run(['fzf', '--read0', '--print0', '--no-multi',
-                             '--layout=reverse', '--height=40%', '--prompt', f'{action} to where? '],
-                            input=b'\0'.join(rows)+b'\0', stdout=subprocess.PIPE, check=False)
+    if graphical:
+        if shutil.which('rofi'):
+            command = ['rofi', '-dmenu', '-i', '-no-custom', '-p', f'{action} to where?']
+        else:
+            command = ['dmenu', '-l', '20', '-i', '-p', f'{action} to where?']
+        separator = b'\n'
+    else:
+        command = ['fzf', '--read0', '--print0', '--no-multi', '--delimiter=  ', '--preview', 'ls -A -- {3..}',
+                   '--layout=reverse', '--height=40%', '--prompt', f'{action} to where? ']
+        separator = b'\0'
+    result = subprocess.run(command, input=separator.join(rows)+separator,
+                            stdout=subprocess.PIPE, check=False)
     if result.returncode in (1, 130):
         return None
     result.check_returncode()
-    row = result.stdout.removesuffix(b'\0')
+    row = result.stdout.removesuffix(separator)
     if row not in rows:
         raise ValueError('Picker returned an unknown bookmark')
     destination = rows[row]
@@ -89,6 +105,11 @@ def jump(destination, client):
 
 
 def selection(options, env):
+    if options.graphical:
+        files = [os.fsdecode(line) for line in sys.stdin.buffer.read().split(b'\n') if line]
+        if any(not os.path.lexists(name) for name in files):
+            raise ValueError('nsxiv supplied an ambiguous or unavailable selection')
+        return files
     if not options.lf_selection:
         return options.files
     if env.get('fs'):
@@ -105,6 +126,7 @@ def main():
     parser.add_argument('files', nargs='*')
     parser.add_argument('--lf-selection', action='store_true')
     parser.add_argument('--confirm', action='store_true')
+    parser.add_argument('--graphical', action='store_true', help='Select an nsxiv destination with rofi and read line-delimited files')
     options = parser.parse_intermixed_args()
     env = os.environ
     try:
@@ -112,7 +134,8 @@ def main():
         if options.action != 'jump' and not files:
             return 0
         config = Path(env.get('XDG_CONFIG_HOME') or Path.home()/'.config')
-        target = choose(read_bookmarks(config/'shell/bm-dirs', env), options.action.capitalize())
+        target = choose(read_bookmarks(config/'zsh/bm-dirs', {**env, 'ZDOTDIR':str(config/'zsh')}), options.action.capitalize(),
+                        graphical=options.graphical)
         if target is None:
             return 0
         if options.action == 'jump':
@@ -126,6 +149,8 @@ def main():
             if input(f'{options.action.capitalize()}? [y/N] ').strip().lower() != 'y':
                 return 0
         operation = ['mv', '-iv'] if options.action == 'move' else ['cp', '-ivr']
+        if options.graphical:
+            operation = ['mv', '--update=none-fail'] if options.action == 'move' else ['cp', '--update=none-fail']
         subprocess.run([*operation, '--target-directory='+target, '--', *files], check=True)
         try:
             subprocess.run(['notify-send', f'{options.action.capitalize()} complete', f'Sent to {target}'],
