@@ -106,7 +106,7 @@ fi''')
 def update_functions(data):
     data = replace_one(data, b'braveh() {\n', b'braveh() (\n')
     data = replace_one(data, b'local tmp_db="/tmp/brave_history_${UID}.db"', b'local tmp_dir')
-    data = replace_one(data, b'for cmd in sqlite3 awk fzf sed xargs; do', b'for cmd in sqlite3 awk fzf sed xargs mktemp; do')
+    data = replace_one(data, b'for cmd in sqlite3 awk fzf sed xargs; do', b'for cmd in sqlite3 awk fzf cut grep xargs mktemp; do')
     data = replace_one(data, b'''  # Copy the locked SQLite DB for safe querying
   cp -f -- "$history_db" "$tmp_db"
   # Ensure tmp file is cleaned up on exit/interrupt.
@@ -116,7 +116,7 @@ def update_functions(data):
   sqlite3 -separator "$sep" "$tmp_db" \\
 ''', b'''  [[ -f "$history_db" ]] || { print -ru2 -- "Brave history unavailable."; return 1; }
   tmp_dir=$(command mktemp -d "${TMPDIR:-/tmp}/brave-history.XXXXXXXX") || return
-  trap 'command rm -f -- "$tmp_dir/history.db"; command rmdir -- "$tmp_dir"' EXIT
+  trap 'command rm -f -- "$tmp_dir"/history.db{,-wal,-shm,-journal}; command rmdir -- "$tmp_dir"' EXIT
   (builtin cd -- "$tmp_dir" && sqlite3 -readonly "$history_db" '.backup history.db') || return
 
   # Query the consistent snapshot, including committed browser WAL entries.
@@ -125,6 +125,16 @@ def update_functions(data):
     data = replace_one(data, b'''  | xargs -r -d '\\n' "$open_cmd" >/dev/null 2>&1
 }''', b'''  | xargs -r -d '\\n' "$open_cmd" >/dev/null 2>&1
 )''')
+    history_start = data.index(b'  | awk -F "$sep"')
+    history_end = data.index(b'  | xargs', history_start)
+    history = rb"""  | awk -F "$sep" -v cols="$cols" '{gsub(/[\r\t]/, " ", $1); printf "%-*s\t\x1b[36m%s\x1b[m\n", cols, $1, $2}' \
+  | fzf --ansi --multi --delimiter '\t' \
+        --prompt="Brave History> " \
+        --preview-window=right:50% \
+        --preview 'printf "%s\n" {2..}' \
+  | cut -f2- | grep -E '^https?://' \
+"""
+    data = data[:history_start] + history + data[history_end:]
     start = data.index(b'cpath() {\n')
     end = data.index(b'\n\n\n################################', start)
     data = data[:start] + b'''cpath() {
