@@ -60,13 +60,14 @@ def prepare_neovim_bookmarks(data, home):
 
 def build(ref, output):
     ref, meta, config = configuration(ref)
+    del meta['loaders']
     meta.update(files={INIT: {}}, init_path=INIT, generated=GENERATED, before=BEFORE,
                 after=AFTER, live_before=LIVE_BEFORE, live_after=LIVE_AFTER,
                 loader=base64.b64encode(LOADER).decode(),
                 executable_paths=[], providers=['nvim'], receipt_hash_only=[INIT],
                 receipt_prefix='neovim-bookmark-loader-review-')
     meta['protected'] = sorted(set(meta['protected']) | {
-        GENERATED, *PREVIOUS, '.config/zsh/bm-dirs', '.config/zsh/bm-files',
+        GENERATED, *PREVIOUS, '.config/hypr/hyprland.lua', '.config/zsh/bm-dirs', '.config/zsh/bm-files',
         '.config/zsh/.zprofile', '.config/zsh/.zshrc', '.config/zsh/aliasrc',
         '.config/zsh/functions.zsh', '.config/lf/lfrc', '.config/nsxiv/exec/key-handler',
         '.config/4ndr0tools/lf/shortcuts.py', '.local/bin/shortcuts',

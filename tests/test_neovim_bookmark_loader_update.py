@@ -69,6 +69,7 @@ class NeovimReceiver(unittest.TestCase):
     def test_restore_missing_loader_without_changing_existing_init(self):
         raw = Path(os.environ['NEOVIM_LIVE_INIT_FIXTURE']).read_bytes()
         self.init.write_bytes(raw)
+        (self.home/'.config/hypr/hyprland.lua').write_text('-- unrelated desktop edit\n')
         before = self.inventory()
         self.assertEqual(self.invoke('--plan')[0], 0, self.error)
         self.assertEqual(self.inventory(), before)

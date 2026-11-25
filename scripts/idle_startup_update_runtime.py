@@ -4,10 +4,13 @@
 def select_idle_startup(metadata,config,home):
     if os.geteuid()==0:raise ValueError('Use the normal desktop user without sudo')
     if socket.gethostname().split('.',1)[0] not in metadata['hosts']:raise ValueError('Only the reviewed theworkpc target is supported by this personal update')
-    home=home.resolve(strict=True);root=home/'.config/hypr'
-    loader=root/'hyprland.lua';parents(home,loader);seen=identity(loader)
-    if seen.get('kind')!='file' or seen.get('sha256') not in metadata['loaders']:raise ValueError('Unreviewed Lua loader preserved')
-    anchors={'.config/hypr/hyprland.lua':seen};payload={}
+    home=home.resolve(strict=True)
+    anchors={};payload={}
+    if 'loaders' in metadata:
+        name='.config/hypr/hyprland.lua'
+        loader=home/name;parents(home,loader);seen=identity(loader)
+        if seen.get('kind')!='file' or seen.get('sha256') not in metadata['loaders']:raise ValueError('Unreviewed Lua loader preserved')
+        anchors[name]=seen
     for name,variants in metadata['files'].items():
         path=home/name;parents(home,path);before=identity(path)
         if before['kind']=='file':
