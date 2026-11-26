@@ -28,18 +28,25 @@ def request(path, expected_pid, *command):
         raise ValueError(f'MPV did not acknowledge {command}')
 
 
-def wait_value(read, expected):
+def wait_for(label, read, matches):
     deadline = time.monotonic() + 4
     actual = None
     while time.monotonic() < deadline:
         try:
             actual = read()
-            if actual == expected:
-                return
+            if matches(actual):
+                return actual
         except (FileNotFoundError, ConnectionRefusedError):
             pass
         time.sleep(0.05)
-    raise ValueError(f'Expected {expected!r}, observed {actual!r}')
+    raise ValueError(f'{label}: last observed {actual!r}')
+
+
+def window_state_matches(state, required):
+    if any(state[key] != value for key, value in required.items()):
+        return False
+    should_pin = not state['pause'] and (state['fullscreen'] or state['window-maximized'])
+    return state['ontop'] == should_pin
 
 
 def main():
@@ -48,7 +55,7 @@ def main():
         raise ValueError('Run from the desktop session with XDG_RUNTIME_DIR set')
     runtime = Path(runtime)
     argv = [
-        'mpv', '--ontop=no', '--fullscreen=no', '--pause=no',
+        'mpv', '--ontop=no', '--fullscreen=no', '--window-maximized=no', '--pause=no',
         '--save-watch-history=no', '--save-position-on-quit=no', '--',
         'av://lavfi:testsrc2=size=320x180:rate=24:duration=120',
     ]
@@ -58,18 +65,35 @@ def main():
         def send(*command):
             return request(endpoint, player.pid, *command)
 
+        def window_state():
+            return {key: send('get_property', key)
+                    for key in ('pause', 'fullscreen', 'window-maximized', 'ontop')}
+
+        def check(label, **required):
+            state = wait_for(label, window_state, lambda current: window_state_matches(current, required))
+            print(f'{label}: {json.dumps(state)}', flush=True)
+            return state
+
         try:
-            wait_value(lambda: send('get_property', 'ontop'), False)
-            log = Path(send('get_property', 'options/log-file'))
-            if (log.parent != runtime or not re.fullmatch(rf'mpv-{player.pid}-[0-9]+\.log', log.name)
-                    or not log.is_file()):
-                raise ValueError('The test player has no independent runtime log')
-            for key, value, expected in (
-                ('fullscreen', True, True), ('pause', True, False),
-                ('pause', False, True), ('fullscreen', False, False),
+            wait_for('video output configured', lambda: send('get_property', 'vo-configured'), bool)
+            log = wait_for(
+                'per-player log creation', lambda: Path(send('get_property', 'options/log-file')),
+                lambda path: path.parent == runtime and path.is_file()
+                and re.fullmatch(rf'mpv-{player.pid}-[0-9]+\.log', path.name),
+            )
+            print(f'Runtime log: {log}', flush=True)
+            check('windowed startup', pause=False, fullscreen=False)
+            for label, key, value, paused, fullscreen in (
+                ('entered fullscreen', 'fullscreen', True, False, True),
+                ('paused fullscreen', 'pause', True, True, True),
+                ('resumed fullscreen', 'pause', False, False, True),
+                ('left fullscreen', 'fullscreen', False, False, False),
             ):
                 send('set_property', key, value)
-                wait_value(lambda: send('get_property', 'ontop'), expected)
+                state = check(label, pause=paused, fullscreen=fullscreen)
+            if state['window-maximized']:
+                send('set_property', 'window-maximized', False)
+            check('restored windowed baseline', pause=False, fullscreen=False, **{'window-maximized': False})
             print(f'PASS: MPV log {log} and fullscreen/pause on-top transitions', flush=True)
         finally:
             if player.poll() is None:
