@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import build_personal_path_update as parent
+from build_screenshot_cli_update import MENU_BASE, MENU_SCRIPT
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = 'tests/fixtures/personal-paths/menu-desktop/'
@@ -41,9 +42,12 @@ def build(ref, output):
     metadata['hosts'] = ['theworkpc']
     for name, (before, after) in variants(ref).items():
         encoded = base64.b64encode(after).decode()
-        metadata['files']['.config/hypr/' + name] = {'variants': {
+        pins = {
             parent.sha(before) if before is not None else 'absent': encoded,
-            parent.sha(after): encoded}}
+            parent.sha(after): encoded}
+        if 'config/hypr/' + name == MENU_SCRIPT:
+            pins[parent.sha(parent.blob(MENU_BASE, MENU_SCRIPT))] = encoded
+        metadata['files']['.config/hypr/' + name] = {'variants': pins}
     config = {'candidate': ref, 'allow_package_install': False, 'required_commands': [],
               'require_prompt_toolkit': False, 'unchanged_status': 'ALREADY_REPAIRED',
               'next_session_command': 'hyprctl reload && hyprctl configerrors',

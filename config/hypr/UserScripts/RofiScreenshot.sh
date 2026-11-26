@@ -15,9 +15,8 @@ accent="$(grep -E '^\s*selected-normal-background:' "$RASI_COLORS" | cut -d':' -
 
 ## Theme Elements
 prompt='Screenshot'
-pictures="$(xdg-user-dir PICTURES 2>/dev/null || true)"
-pictures="${pictures:-$HOME/Pictures}"
-mesg="Directory :: $pictures/Screenshots"
+dir="$HOME/Pictures/screenshots"
+mesg="Directory :: $dir"
 
 ## Options
 layout=$(grep 'USE_ICON' "$RASI_THEME" | cut -d'=' -f2)
@@ -53,7 +52,6 @@ run_rofi() {
 
 ## Screenshot Geometry & File
 time=$(date +%Y-%m-%d-%H-%M-%S)
-dir="$pictures/Screenshots"
 geometry=""
 if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     geometry="$(hyprctl monitors -j 2>/dev/null | jq -r '.[0] | select(.width != null and .height != null) | "\(.width)x\(.height)"' 2>/dev/null || true)"
@@ -84,7 +82,7 @@ capture() {
         ln -- "$temporary" "$destination" || { rm -f -- "$temporary"; return 1; }
     fi
     rm -f -- "$temporary"
-    if wl-copy < "$destination"; then
+    if wl-copy --type image/png < "$destination"; then
         clipboard_ok=1
         notify_shot 'Copied to clipboard.'
     else

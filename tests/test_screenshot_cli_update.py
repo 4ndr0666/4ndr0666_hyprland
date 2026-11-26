@@ -68,6 +68,34 @@ class Receiver(unittest.TestCase):
 
     def test_unknown_edit_is_preserved_and_receipt_is_still_returned(self):
         self.file.write_bytes(self.file.read_bytes()+b'# newer personal edit\n');before=self.inventory();code,j=self.invoke();self.assertEqual(code,1);self.assertEqual(self.inventory(),before);self.assertEqual(self.report()['installation']['status'],'PRECHECK_STOPPED')
+    def test_menu_receiver_applies_only_reviewed_menu_and_restores_it(self):
+        supplied = os.environ.get('ROFI_SCREENSHOT_ARTIFACT')
+        self.artifact = Path(supplied) if supplied else Path(self.tmp.name)/'menu-update.py'
+        if not supplied:
+            builder.build('HEAD', self.artifact, menu=True)
+        menu = self.root/'UserScripts/RofiScreenshot.sh'
+        menu.parent.mkdir()
+        original = builder.blob(builder.MENU_BASE, builder.MENU_SCRIPT)
+        menu.write_bytes(original)
+        menu.chmod(0o755)
+        before = self.inventory()
+        code, result = self.invoke()
+        self.assertEqual(code, 0, self.error)
+        changed = {name for name, identity in self.inventory().items() if before[name] != identity}
+        self.assertEqual(changed, {'UserScripts/RofiScreenshot.sh'})
+        self.assertEqual(menu.read_bytes(), (ROOT/builder.MENU_SCRIPT).read_bytes())
+        receipt = self.report()
+        self.assertEqual(set(receipt['installed']), {'.'+builder.MENU_SCRIPT})
+        self.assertTrue(receipt['protected_preserved'])
+        self.assertEqual(self.invoke()[1]['status'], 'ALREADY_REPAIRED')
+        journal = Path(result['transaction'])/'journal.json'
+        self.assertEqual(self.invoke('--rollback', str(journal))[0], 0, self.error)
+        self.assertEqual(self.inventory(), before)
+        menu.write_bytes(original+b'\n# newer menu edit\n')
+        edited = self.inventory()
+        self.assertEqual(self.invoke()[0], 1)
+        self.assertEqual(self.inventory(), edited)
+
     def test_symlink_hardlink_and_nonexecutable_script_preserve_all_user_state(self):
         self.file.unlink();private=self.home/'private';private.write_text('keep');self.file.symlink_to(private);code,j=self.invoke();self.assertEqual(code,1);self.assertTrue(self.file.is_symlink());self.assertEqual(private.read_text(),'keep')
         self.file.unlink();os.link(private,self.file);code,j=self.invoke();self.assertEqual(code,1);self.assertEqual(private.read_text(),'keep');self.file.unlink();self.file.write_bytes(self.before['scripts/ScreenShot.sh'][0]);self.file.chmod(0o644);before=self.inventory();code,j=self.invoke();self.assertEqual(code,1);self.assertEqual(self.inventory(),before)

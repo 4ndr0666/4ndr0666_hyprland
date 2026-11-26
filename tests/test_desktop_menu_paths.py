@@ -108,14 +108,22 @@ class DesktopMenus(unittest.TestCase):
         self.screenshot_setup(self.changes['UserScripts/RofiScreenshot.sh'][1])
         for values in [{'CHOICE':' Capture Area','SLURP_RC':'1'},{'CANCEL':'1'},{'CHOICE':' Cancel'}]:
             r=self.run_script('UserScripts/RofiScreenshot.sh',**values);self.assertEqual(r.returncode,0,r.stderr);self.assertFalse(any(c[0] in ['grim','wl-copy','viewnior'] for c in self.calls()))
-        r=self.run_script('UserScripts/RofiScreenshot.sh',CHOICE=' Capture Desktop',GRIM_FAIL='1');self.assertNotEqual(r.returncode,0);self.assertFalse(any(c[0] in ['wl-copy','viewnior'] for c in self.calls()));self.assertFalse(list(self.home.glob('Pictures/Screenshots/*.png')))
-        r=self.run_script('UserScripts/RofiScreenshot.sh',CHOICE=' Capture Desktop',COPY_RC='8');self.assertNotEqual(r.returncode,0);self.assertEqual(len(list(self.home.glob('Pictures/Screenshots/*.png'))),1)
+        r=self.run_script('UserScripts/RofiScreenshot.sh',CHOICE=' Capture Desktop',GRIM_FAIL='1');self.assertNotEqual(r.returncode,0);self.assertFalse(any(c[0] in ['wl-copy','viewnior'] for c in self.calls()));self.assertFalse(list(self.home.glob('Pictures/screenshots/*.png')))
+        r=self.run_script('UserScripts/RofiScreenshot.sh',CHOICE=' Capture Desktop',COPY_RC='8');self.assertNotEqual(r.returncode,0);self.assertEqual(len(list(self.home.glob('Pictures/screenshots/*.png'))),1)
         self.assertFalse(any(c[-1]=='Copied to clipboard.' for c in self.calls()));self.assertTrue(any('clipboard copy failed' in c[-1] for c in self.calls() if c[0]=='notify-send'))
     def test_all_five_capture_modes_preserve_prior_files(self):
         self.screenshot_setup(self.changes['UserScripts/RofiScreenshot.sh'][1])
+        earlier = self.home/'Pictures/Screenshots/earlier.png'
+        earlier.parent.mkdir(parents=True)
+        earlier.write_bytes(b'earlier capture')
         for choice in [' Capture Desktop',' Capture Area',' Capture Window',' Capture in 5s',' Capture in 10s']:
-            r=self.run_script('UserScripts/RofiScreenshot.sh',CHOICE=choice);self.assertEqual(r.returncode,0,r.stderr);self.assertTrue(any(c[0]=='wl-copy' for c in self.calls()))
-        files=list(self.home.glob('Pictures/Screenshots/*.png'));self.assertEqual(len(files),5);self.assertTrue(all(p.read_bytes()==b'PNG' for p in files))
+            r=self.run_script('UserScripts/RofiScreenshot.sh',CHOICE=choice);self.assertEqual(r.returncode,0,r.stderr)
+            self.assertIn(['wl-copy','--type','image/png'], self.calls())
+            menu = next(call for call in self.calls() if call[0] == 'rofi')
+            self.assertEqual(menu[menu.index('-mesg')+1], f'Directory :: {self.home}/Pictures/screenshots')
+        files=list(self.home.glob('Pictures/screenshots/*.png'));self.assertEqual(len(files),5);self.assertTrue(all(p.read_bytes()==b'PNG' for p in files))
+        self.assertEqual(list(earlier.parent.iterdir()), [earlier])
+        self.assertEqual(earlier.read_bytes(), b'earlier capture')
     def test_browser_bridge_delegates_to_package_entrypoint_without_mpv_substitution(self):
         self.put('scripts/PlayWithMPV.sh',self.changes['scripts/PlayWithMPV.sh'][1])
         r=self.run_script('scripts/PlayWithMPV.sh');self.assertEqual(r.returncode,0,r.stderr);self.assertIn(['play-with-mpv'],self.calls());self.assertFalse(any(c[0] in ['mpv','mpvplay','sudo','pacman'] for c in self.calls()))
@@ -141,6 +149,10 @@ class DesktopMenus(unittest.TestCase):
                 for name,(_,expected) in self.changes.items():self.assertEqual(after[name][0],expected)
                 count=len(list(journal.parent.parent.glob('user-tools-*/journal.json')));self.assertEqual(invoke()[0],0);self.assertEqual(t.inventory(),after);self.assertEqual(len(list(journal.parent.parent.glob('user-tools-*/journal.json'))),count)
                 self.assertEqual(invoke('--rollback',str(journal))[0],0);self.assertEqual(t.inventory(),original)
+                menu = t.hypr/'UserScripts/RofiScreenshot.sh'
+                menu.write_bytes(builder.parent.blob(builder.MENU_BASE, builder.MENU_SCRIPT))
+                rc,out,err=invoke();self.assertEqual(rc,0,err)
+                self.assertEqual(menu.read_bytes(), self.changes['UserScripts/RofiScreenshot.sh'][1])
                 (t.hypr/'scripts/KeyBinds.sh').write_text('user changed\n');before=t.inventory();self.assertEqual(invoke()[0],1);self.assertEqual(t.inventory(),before)
             finally:t.doCleanups()
         finally:C.tearDownClass()
