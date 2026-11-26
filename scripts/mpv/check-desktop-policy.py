@@ -8,6 +8,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -28,8 +29,8 @@ def request(path, expected_pid, *command):
         raise ValueError(f'MPV did not acknowledge {command}')
 
 
-def wait_for(label, read, matches):
-    deadline = time.monotonic() + 4
+def wait_for(label, read, matches, timeout=4):
+    deadline = time.monotonic() + timeout
     actual = None
     while time.monotonic() < deadline:
         try:
@@ -38,6 +39,8 @@ def wait_for(label, read, matches):
                 return actual
         except (FileNotFoundError, ConnectionRefusedError):
             pass
+        except (OSError, ValueError) as error:
+            raise ValueError(f'{label}: {error}') from error
         time.sleep(0.05)
     raise ValueError(f'{label}: last observed {actual!r}')
 
@@ -49,20 +52,23 @@ def window_state_matches(state, required):
     return state['ontop'] == should_pin
 
 
-def main():
-    runtime = os.environ.get('XDG_RUNTIME_DIR')
-    if not runtime:
-        raise ValueError('Run from the desktop session with XDG_RUNTIME_DIR set')
-    runtime = Path(runtime)
+def check_player(runtime, endpoint, output):
+    automatic = endpoint is None
+    ipc = [] if automatic else [f'--input-ipc-server={endpoint}']
     argv = [
         'mpv', '--ontop=no', '--fullscreen=no', '--window-maximized=no', '--pause=no',
+        '--terminal=yes', '--msg-color=no', *ipc,
         '--save-watch-history=no', '--save-position-on-quit=no', '--',
         'av://lavfi:testsrc2=size=320x180:rate=24:duration=120',
     ]
-    with subprocess.Popen(argv, stdin=subprocess.DEVNULL) as player:
-        endpoint = runtime / f'mpv-{player.pid}.sock'
+    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT) as player:
+        if automatic:
+            endpoint = runtime / f'mpv-{player.pid}.sock'
 
         def send(*command):
+            result = player.poll()
+            if result is not None:
+                raise ValueError(f'test player exited with status {result}')
             return request(endpoint, player.pid, *command)
 
         def window_state():
@@ -75,7 +81,13 @@ def main():
             return state
 
         try:
-            wait_for('video output configured', lambda: send('get_property', 'vo-configured'), bool)
+            label = 'Automatic IPC' if automatic else 'Private IPC'
+            version = wait_for(f'{label} connection', lambda: send('get_property', 'mpv-version'), bool, timeout=10)
+            print(f'{label} connected: {version}', flush=True)
+            if automatic:
+                return
+            wait_for('video output configured', lambda: send('get_property', 'vo-configured'),
+                     lambda value: value is True, timeout=10)
             log = wait_for(
                 'per-player log creation', lambda: Path(send('get_property', 'options/log-file')),
                 lambda path: path.parent == runtime and path.is_file()
@@ -94,7 +106,15 @@ def main():
             if state['window-maximized']:
                 send('set_property', 'window-maximized', False)
             check('restored windowed baseline', pause=False, fullscreen=False, **{'window-maximized': False})
-            print(f'PASS: MPV log {log} and fullscreen/pause on-top transitions', flush=True)
+            print('Window policy and per-player log verified', flush=True)
+        except (OSError, ValueError):
+            print(f'Test player status: {player.poll()!r}, socket exists: {endpoint.exists()}',
+                  file=sys.stderr, flush=True)
+            size = os.fstat(output.fileno()).st_size
+            tail = os.pread(output.fileno(), 4096, max(0, size - 4096)).decode(errors='replace').strip()
+            if tail:
+                print('Test player output:', tail, sep='\n', file=sys.stderr, flush=True)
+            raise
         finally:
             if player.poll() is None:
                 player.terminate()
@@ -103,6 +123,19 @@ def main():
                 except subprocess.TimeoutExpired:
                     player.kill()
                     player.wait(timeout=3)
+
+
+def main():
+    runtime = os.environ.get('XDG_RUNTIME_DIR')
+    if not runtime:
+        raise ValueError('Run from the desktop session with XDG_RUNTIME_DIR set')
+    with tempfile.TemporaryDirectory(prefix='mpv-policy-check-', dir='/tmp') as temp:
+        path = Path(temp)
+        with (path/'player.log').open('w+b') as output:
+            check_player(Path(runtime), path/'ipc.sock', output)
+        with (path/'automatic-player.log').open('w+b') as output:
+            check_player(Path(runtime), None, output)
+    print('PASS: MPV logging, on-top transitions, and automatic IPC', flush=True)
 
 
 if __name__ == '__main__':
