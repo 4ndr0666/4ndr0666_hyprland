@@ -44,8 +44,11 @@ def replace_reviewed(raw, before, after, count=1):
 
 def update_mpv_conf(raw):
     raw = replace_reviewed(raw, b'\nidle=yes\n', b'\n', count=2)
+    raw = replace_reviewed(raw, b'\ninput-ipc-server=/tmp/mpvsocket\n', b'\n')
     raw = replace_reviewed(raw, b'\n[playdir]\n',
-                           b'\n[queue-listener]\nprofile-desc=Keep MPV waiting for IPC queue requests\nidle=yes\n\n[playdir]\n')
+                           b'\n[queue-listener]\nprofile-desc=Keep MPV waiting for IPC queue requests\nidle=yes\n'
+                           b'\n[legacy-queue-listener]\nprofile-desc=Single MPV listener for fixed-path clients\n'
+                           b'profile=queue-listener\ninput-ipc-server=/tmp/mpvsocket\n\n[playdir]\n')
     raw, count = re.subn(rb'^screenshot-dir=.*$', b'screenshot-dir="~/Pictures/screenshots"',
                          raw, flags=re.MULTILINE)
     if count != 1:

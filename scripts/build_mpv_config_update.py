@@ -2,16 +2,18 @@
 """Build the exact-input, user-local MPV configuration update."""
 
 import argparse
+import base64
 import json
 from pathlib import Path
 
-from build_rofibeats_update import blob, render, resolve_ref
+from build_rofibeats_update import blob, render, resolve_ref, sha
 
 ROOT = '.config/mpv/'
+IPC_SCRIPT = ROOT + 'scripts/desktop-ipc.lua'
 PINS = {
     ROOT + 'mpv.conf': (
         '67dadec803a6db4344e53852311361bd732335696ffbcf923d1fedab6a6945e9',
-        '09a4d5b9f3906cf59d7455ade91235406e062f68b846ee7d7d475692c430f332',
+        'a009ce0aa1f451034a3d8cb89891c9874be97e8dc341a4600b3887fd8e3b0636',
     ),
     ROOT + 'input.conf': (
         'a6c72becb4d94f4925c81cdb86216a452d2c6d62e71da903a1519338636c409c',
@@ -45,9 +47,12 @@ def prepare_mpv_config(data, home):
 
 def build(ref, output):
     ref = resolve_ref(ref)
+    script = blob(ref, 'scripts/mpv/desktop-ipc.lua')
+    entries = dict.fromkeys(PINS)
+    entries[IPC_SCRIPT] = dict.fromkeys(('absent', sha(script)), base64.b64encode(script).decode())
     metadata = dict(
-        candidate=ref, hosts=['theworkpc'], pins=PINS, files=dict.fromkeys(PINS),
-        receipt_prefix='mpv-config-review-', receipt_hash_only=sorted(PINS),
+        candidate=ref, hosts=['theworkpc'], pins=PINS, files=entries,
+        receipt_prefix='mpv-config-review-', receipt_hash_only=sorted(entries),
         providers=['mpv'],
         protected=[
             '.config/hypr/UserConfigs/UserKeybinds.lua',
@@ -59,8 +64,8 @@ def build(ref, output):
         candidate=ref, allow_package_install=False, required_commands=['python3'],
         require_prompt_toolkit=False, unchanged_status='ALREADY_REPAIRED',
         next_session_command=None,
-        description='Update the two reviewed MPV configuration files.',
-        scope='The reviewed MPV playback defaults and input bindings.',
+        description='Update the reviewed MPV configuration and add per-player IPC.',
+        scope='The reviewed MPV playback defaults, input bindings, and per-player IPC script.',
     )
     transform = blob(ref, 'scripts/mpv_config_transform.py')
     return render(ref, output, metadata, config, extra=transform + PREPARE.encode(),
