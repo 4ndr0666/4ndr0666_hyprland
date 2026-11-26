@@ -24,6 +24,8 @@ def request(path, expected_pid, *command):
             reply = json.loads(line)
             if reply.get('request_id') == 1:
                 if reply.get('error') != 'success':
+                    if command[0] == 'get_property' and reply.get('error') == 'property unavailable':
+                        return None
                     raise ValueError(f'{command}: {reply.get("error")}')
                 return reply.get('data')
         raise ValueError(f'MPV did not acknowledge {command}')
@@ -52,6 +54,12 @@ def window_state_matches(state, required):
     return state['ontop'] == should_pin
 
 
+def playback_ready(state):
+    position = state['time-pos']
+    return (bool(state['current-vo']) and state['width'] == 320 and state['height'] == 180
+            and isinstance(position, (int, float)) and position > 0.25)
+
+
 def check_player(runtime, endpoint, output):
     automatic = endpoint is None
     ipc = [] if automatic else [f'--input-ipc-server={endpoint}']
@@ -75,6 +83,11 @@ def check_player(runtime, endpoint, output):
             return {key: send('get_property', key)
                     for key in ('pause', 'fullscreen', 'window-maximized', 'ontop')}
 
+        def playback_state():
+            return {key: send('get_property', key) for key in (
+                'current-vo', 'width', 'height', 'time-pos', 'pause', 'idle-active', 'vo-configured',
+            )}
+
         def check(label, **required):
             state = wait_for(label, window_state, lambda current: window_state_matches(current, required))
             print(f'{label}: {json.dumps(state)}', flush=True)
@@ -86,14 +99,14 @@ def check_player(runtime, endpoint, output):
             print(f'{label} connected: {version}', flush=True)
             if automatic:
                 return
-            wait_for('video output configured', lambda: send('get_property', 'vo-configured'),
-                     lambda value: value is True, timeout=10)
             log = wait_for(
-                'per-player log creation', lambda: Path(send('get_property', 'options/log-file')),
+                'per-player log creation', lambda: Path(send('get_property', 'options/log-file') or ''),
                 lambda path: path.parent == runtime and path.is_file()
                 and re.fullmatch(rf'mpv-{player.pid}-[0-9]+\.log', path.name),
             )
             print(f'Runtime log: {log}', flush=True)
+            playback = wait_for('synthetic video playback', playback_state, playback_ready, timeout=10)
+            print(f'Video playback: {json.dumps(playback)}', flush=True)
             check('windowed startup', pause=False, fullscreen=False)
             for label, key, value, paused, fullscreen in (
                 ('entered fullscreen', 'fullscreen', True, False, True),
@@ -129,12 +142,17 @@ def main():
     runtime = os.environ.get('XDG_RUNTIME_DIR')
     if not runtime:
         raise ValueError('Run from the desktop session with XDG_RUNTIME_DIR set')
+    failures = []
     with tempfile.TemporaryDirectory(prefix='mpv-policy-check-', dir='/tmp') as temp:
         path = Path(temp)
-        with (path/'player.log').open('w+b') as output:
-            check_player(Path(runtime), path/'ipc.sock', output)
-        with (path/'automatic-player.log').open('w+b') as output:
-            check_player(Path(runtime), None, output)
+        for name, endpoint in (('window policy', path/'ipc.sock'), ('automatic IPC', None)):
+            with (path/f'{name}.log').open('w+b') as output:
+                try:
+                    check_player(Path(runtime), endpoint, output)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    failures.append(f'{name}: {error}')
+    if failures:
+        raise ValueError('; '.join(failures))
     print('PASS: MPV logging, on-top transitions, and automatic IPC', flush=True)
 
 
