@@ -2,21 +2,8 @@
 # /* ----  https://github.com/4ndr0666  ---- */  ##
 # searchable enabled keybinds using rofi (supports bindd descriptions)
 
-# kill yad to not interfere with this binds
-if pgrep -x yad >/dev/null 2>&1; then
-  pkill -x yad || {
-    rc=$?
-    if ((rc != 1)); then
-      printf '%s\n' "[ERROR] Failed to stop yad (exit $rc)." >&2
-      exit "$rc"
-    fi
-  }
-fi
-
-# check if rofi is already running
-if pidof rofi > /dev/null; then
-  pkill rofi
-fi
+set -o pipefail
+# Keep other dialogs and sessions intact.
 
 # define the config files
 keybinds_conf="$HOME/.config/hypr/configs/Keybinds.lua"
@@ -25,24 +12,17 @@ laptop_conf="$HOME/.config/hypr/UserConfigs/Laptops.lua"
 rofi_theme="$HOME/.config/rofi/config-keybinds.rasi"
 msg='☣️ NOTE ☣️: Clicking with Mouse or Pressing ENTER will have NO function'
 
-# collect raw bind lines (strip end-of-line comments) from available files
+# Keep personal overrides last for offline source fallback.
 files=("$keybinds_conf")
 [[ -f "$laptop_conf" ]] && files+=("$laptop_conf")
 files+=("$user_keybinds_conf")
 
 # Parse binds using the python script for speed
 # The last argument must be the user config for override logic to work correctly
-display_keybinds=$("$HOME/.config/hypr/scripts/keybinds_parser.py" "${files[@]}")
-
-# Check for suggestions file created by python script
-if [[ -f "/tmp/hypr_keybind_suggestions_file" ]]; then
-  suggestions_file=$(cat "/tmp/hypr_keybind_suggestions_file")
-  rm "/tmp/hypr_keybind_suggestions_file"
-  if [[ -n "$suggestions_file" && -f "$suggestions_file" ]]; then
-     count=$(wc -l < "$suggestions_file")
-     msg="$msg | Overrides missing unbind: $count (suggestions: $suggestions_file)"
-  fi
-fi
+display_keybinds=$(python3 "$HOME/.config/hypr/scripts/keybinds_parser.py" --runtime "${files[@]}") || exit $?
 
 # use rofi to display the keybinds
 printf '%s\n' "$display_keybinds" | rofi -dmenu -i -config "$rofi_theme" -mesg "$msg"
+
+hint_status=$?
+case "$hint_status" in 0|1) exit 0 ;; *) exit "$hint_status" ;; esac

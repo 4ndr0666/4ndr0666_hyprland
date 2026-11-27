@@ -3,16 +3,20 @@
 
 # === // KITTY.SH // === #
 # Description: Launcher for the kitty terminal
+set -Eeuo pipefail
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/kitty/kitty.conf"
-
-if [[ "${1:-}" == '-f' ]]; then
-	kitty --class 'kitty-float' --config "$CONFIG"
-elif [[ "${1:-}" == '-F' ]]; then
-	kitty --class 'kitty-fullscreen' --config "$CONFIG" \
-		  --start-as fullscreen \
-		  --override 'window_padding_width=30' \
-		  --override 'font_size=14' \
-		  --override 'background_opacity=0.95'
-else
-	kitty --config "$CONFIG" "$@"
-fi
+args=()
+[[ ! -f "$CONFIG" ]] || args+=(--config "$CONFIG")
+case "${1:-}" in
+    -f)
+        shift
+        args+=(--class kitty-float)
+        ;;
+    -F)
+        shift
+        args+=(--class kitty-fullscreen --start-as fullscreen
+            --override window_padding_width=30 --override font_size=14
+            --override background_opacity=0.95)
+        ;;
+esac
+exec kitty "${args[@]}" "$@"

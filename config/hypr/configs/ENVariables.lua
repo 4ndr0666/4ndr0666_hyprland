@@ -24,7 +24,8 @@ hl.env("XDG_CURRENT_SESSION", "Hyprland")
 -- QT Variables
 hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
-hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+-- Qt6ct supports the qt5ct key too; one value serves both generations.
+hl.env("QT_QPA_PLATFORMTHEME", "qt5ct")
 
 -- Elementary environment
 hl.env("ELM_DISPLAY", "wl")
@@ -45,6 +46,8 @@ hl.env("WINIT_UNIX_BACKEND", "wayland")
 -- Bibata-Modern-Ice-Cursor
 hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Ice")
 hl.env("HYPRCURSOR_SIZE", "24")
+hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")
+hl.env("XCURSOR_SIZE", "24")
 
 -- electron >28 apps (may help)
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")

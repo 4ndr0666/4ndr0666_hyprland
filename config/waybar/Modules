@@ -205,8 +205,9 @@
 
 "idle_inhibitor": {
 	"tooltip": true,
-	"tooltip-format-activated": "Idle_inhibitor active",
-	"tooltip-format-deactivated": "Idle_inhibitor not active",
+	"tooltip-format-activated": "Idle timeouts paused\nLeft click: Resume idle timeouts\nRight click: Lock screen",
+	"tooltip-format-deactivated": "Idle timeouts enabled\nLeft click: Pause idle timeouts\nRight click: Lock screen",
+	"on-click-right": "hyprlock",
 	"format": "{icon}",
 	"format-icons": {
 		"activated": " ",

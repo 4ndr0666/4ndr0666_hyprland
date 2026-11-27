@@ -1,0 +1,33 @@
+#!/bin/bash
+# Wayland Unicode picker. Optional argument selects typing instead of copying.
+
+set -uo pipefail
+chars="${XDG_DATA_HOME:-$HOME/.local/share}/4ndr0666/chars"
+catalogs=()
+for catalog in "$chars"/*; do
+    [[ -f "$catalog" && -r "$catalog" ]] || continue
+    catalogs+=("$catalog")
+done
+if ((${#catalogs[@]} == 0)); then
+    printf 'Unicode tables missing under %s\n' "$chars" >&2
+    exit 1
+fi
+table=$(cut -d ';' -f1 -- "${catalogs[@]}" | awk 'NF && !seen[$0]++') || exit
+status=0
+choice=$(printf '%s\n' "$table" | rofi -dmenu -i -l 30 -p 'Unicode:' -no-custom) || status=$?
+if ((status == 1)); then exit 0; fi
+if ((status != 0)); then exit "$status"; fi
+[[ -n "$choice" ]] || exit 0
+if [[ "$choice" == *$'\n'* ]] || ! grep -Fxq -- "$choice" <<< "$table"; then
+    printf 'Choose a row from the Unicode table.\n' >&2
+    exit 1
+fi
+read -r glyph _ <<< "$choice"
+[[ -n "$glyph" && "$glyph" != -* ]] || exit 1
+if [[ -n "${1:-}" ]]; then
+    exec wtype "$glyph"
+fi
+printf '%s' "$glyph" | timeout --kill-after=1 5 wl-copy || exit "$?"
+if command -v notify-send >/dev/null 2>&1; then
+    timeout --kill-after=1 5 notify-send -- 'Unicode picker' "$glyph copied to clipboard." || :
+fi

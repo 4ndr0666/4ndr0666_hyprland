@@ -90,14 +90,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if pgrep -x -- rofi >/dev/null 2>&1; then
+if pgrep -x -u "$(id -u)" -- rofi >/dev/null 2>&1; then
     restore_rofi=1
 else
     local_rc=$?
     ((local_rc == 1)) || exit "$local_rc"
 fi
 
-if pkill -- rofi >/dev/null 2>&1; then
+if pkill -x -u "$(id -u)" -- rofi >/dev/null 2>&1; then
     :
 else
     rc=$?
@@ -107,7 +107,8 @@ fi
 swaync-client --reload-config
 
 if [[ -x "${USER_SCRIPTS}/RainbowBorders.sh" ]]; then
-    start_component RainbowBorders "${USER_SCRIPTS}/RainbowBorders.sh"
+    # Wait for the one-shot effect so its real exit code reaches the caller.
+    "${USER_SCRIPTS}/RainbowBorders.sh"
 fi
 
 started_pids=()

@@ -39,6 +39,11 @@ awww query >/dev/null 2>&1 || {
     exit 1
 }
 
+[[ -x "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh" ]] || { printf "%s\n" "Wallpaper session controller is unavailable." >&2; exit 1; }
+# A version marker makes mixed-version install/rollback safe: never run an old picker as a controller.
+if grep -Fq "WALLPAPER_PREPARE_IMAGE_V1" "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh"; then
+    "$HOME/.config/hypr/UserScripts/WallpaperSelect.sh" --prepare-image
+fi
 awww img -o "$focused_monitor" "$RANDOMPICS" "${AWWW_PARAMS[@]}"
 
 # Generate and validate the palette from the exact wallpaper selected above.

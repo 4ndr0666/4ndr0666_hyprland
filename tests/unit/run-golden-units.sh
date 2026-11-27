@@ -45,6 +45,52 @@ TESTS=(
   tests/unit/test-rainbow-borders-toggle.sh
   tests/unit/test-compositor-shell-installers.sh
   tests/unit/test-waybar-wallust-pipeline.sh
+  tests/unit/test-rainbow-lua-ipc.sh
+  tests/unit/test-personal-alacritty-launcher.sh
+  tests/unit/test-personal-path-helpers.sh
+  tests/unit/test-personal-path-update.sh
+  tests/unit/test-current-desktop-routes.sh
+  tests/unit/test-desktop-menu-paths.sh
+  tests/unit/test-screenshot-cli.sh
+  tests/unit/test-refresh-path-contract.sh
+  tests/unit/test-appearance-ownership.sh
+  tests/unit/test-lua-controls.sh
+  tests/unit/test-game-mode-retirement.sh
+  tests/unit/test-media-backlight.sh
+  tests/unit/test-volume-sounds.sh
+  tests/unit/test-keyboard-path-inventory.sh
+  tests/unit/test-keyboard-global-update.sh
+  tests/unit/test-lock-weather.sh
+  tests/unit/test-weather-cache.sh
+  tests/unit/test-idle-origin.sh
+  tests/unit/test-session-actions-capture.sh
+  tests/unit/test-session-actions-repair.sh
+  tests/unit/test-exhaustive-hypr-capture.sh
+  tests/unit/test-personal-layout-routes.sh
+  tests/unit/test-touchpad-control.sh
+  tests/unit/test-wallpaper-effects-integration.sh
+  tests/unit/test-wallpaper-picker.sh
+  tests/unit/test-personal-picker-calc.sh
+  tests/unit/test-key-hints-chain.sh
+  tests/unit/test-rofibeats.sh
+  tests/unit/test-local-bin-update.sh
+  tests/unit/test-us-keyboard-preference.sh
+  tests/unit/test-newsboat-downloads.sh
+  tests/unit/test-bashmount-integration.sh
+  tests/unit/test-transmission-integration.sh
+  tests/unit/test-stig-compat.sh
+  tests/unit/test-link-dispatch.sh
+  tests/unit/test-idle-session.sh
+  tests/unit/test-idle-startup-update.sh
+  tests/unit/test-waybar-native-idle.sh
+  tests/unit/test-native-idle-update.sh
+  tests/unit/test-darklight-retirement.sh
+  tests/unit/test-lf-hint-alignment.sh
+  tests/unit/test-user-tool-launchers.sh
+  tests/unit/test-user-tools-native-update.sh
+  tests/unit/test-4ndr0pac-ui.sh
+  tests/unit/test-4ndr0pac-audit.sh
+  tests/unit/test-wallust-current-wallpaper.sh
   tests/unit/test-waybar-wallust-orchestration.sh
   tests/unit/test-wallust-ghostty-alignment.sh
   tests/unit/test-wallust-lua-consumer.sh
@@ -69,11 +115,18 @@ TESTS=(
   tests/unit/test-swaync-runtime-connectivity.sh
   tests/unit/test-terminal-config-connectivity.sh
   tests/unit/test-monitor-user-config-connectivity.sh
+  tests/unit/test-workspace-policy-update.sh
+  tests/unit/test-express-assets-preservation.sh
+  tests/unit/test-express-backup-preservation.sh
+  tests/unit/test-user-scripts-preservation.sh
+  tests/unit/test-express-userconfigs-preservation.sh
   tests/unit/test-legacy-userconfig-archive.sh
   tests/unit/test-asset-deployment-connectivity.sh
   tests/unit/test-autodispatch-lifecycle.sh
   tests/unit/test-4ndr0init-lifecycle.sh
+  tests/unit/test-network-backend.sh
   tests/unit/test-graphical-runtime-deployment.sh
+  tests/unit/test-graphical-session-ownership.sh
   tests/unit/test-keyboard-layout-lifecycle.sh
   tests/unit/test-wallpaper-effect-lifecycle.sh
   tests/unit/test-themechanger-lifecycle.sh

@@ -7,7 +7,7 @@ FILE="$ROOT/config/hypr/UserScripts/RofiSearch.sh"
 ! grep -Fq 'eval "$config_content"' "$FILE"
 grep -Fq 'read_lua_search_engine()' "$FILE"
 grep -Fq 'Search_Engine="$(read_lua_search_engine)"' "$FILE"
-grep -Fq 'xdg-open "${Search_Engine}${encoded_query}"' "$FILE"
+grep -Fq 'xdg-open "$search_url"' "$FILE"
 grep -Fq '01-UserDefaults.lua' "$FILE"
 ! grep -Fq '01-UserDefaults.conf' "$FILE"
 
@@ -49,7 +49,7 @@ chmod +x "$TMP_HOME/bin/jq" "$TMP_HOME/bin/rofi" "$TMP_HOME/bin/xdg-open" "$TMP_
 OPEN_TARGET="$TMP_HOME/open-target"
 HOME="$TMP_HOME" PATH="$TMP_HOME/bin:$PATH" OPEN_TARGET="$OPEN_TARGET" "$TMP_HOME/rofi-search.sh"
 sleep 0.1
-grep -Fxq 'https://example.invalid/search?text={}gup%20test%20query' "$OPEN_TARGET"
+grep -Fxq 'https://example.invalid/search?text=gup%20test%20query' "$OPEN_TARGET"
 
 INJECTED="$TMP_HOME/injected"
 printf '%s\n' \

@@ -88,11 +88,9 @@ tooltip {
 #custom-file_manager,
 #custom-keybinds,
 #custom-keyboard,
-#custom-light_dark,
 #custom-nightlight,
 #custom-lock,
 #custom-hint,
-#custom-hypridle,
 #custom-menu,
 #custom-playerctl,
 #custom-power_vertical,
@@ -133,7 +131,6 @@ tooltip {
     padding: 0px 0px 0px 6px;
     opacity:1.0;
 }
-#custom-light_dark,
 #custom-nightlight,
 #custom-menu{
     color: @flamingo;
@@ -174,8 +171,8 @@ tooltip {
 #bluetooth,
 #custom-backlight,
 #custom-cycle_wall,
-#custom-keyboard,
-#custom-light_dark {
+#custom-keyboard
+{
     color: @lavender;
 }
 
@@ -184,14 +181,12 @@ tooltip {
 }
 
 #custom-lock,
-#custom-hypridle,
 #idle_inhibitor {
     color: @teal;
     border-bottom: 8px solid rgba(0, 0, 0, 0.2);
 }
 
 /*-----Indicators----*/
-#custom-hypridle.notactive,
 #idle_inhibitor.activated {
 	color: #39FF14;
     border-bottom: 8px solid rgba(0, 0, 0, 0.2);

@@ -1,57 +1,51 @@
 #!/usr/bin/env bash
 # /* ----  https://github.com/4ndr0666  ---- */  ##
-# Weather entrypoint: prefer Python (Open‑Meteo), fallback to legacy Bash (wttr.in)
+# Prefer Python/Open-Meteo, retain Bash/wttr fallback. Let the backend use cache
+# before any request; ping success is not an HTTP or weather availability oracle.
+set -uo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+work=$(mktemp -d /tmp/hypr-weather.XXXXXX) || exit 1
+active_pid=''
+requested_mode="${1-}"
+stop_active() {
+    if [[ -n "$active_pid" ]]; then
+        kill -TERM -- "-$active_pid" 2>/dev/null || kill -TERM "$active_pid" 2>/dev/null || true
+        wait "$active_pid" 2>/dev/null || true
+        active_pid=''
+    fi
+}
+cleanup() {
+    stop_active
+    rm -f -- "$work/out" "$work/err"
+    rmdir -- "$work" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-SCRIPT_DIR="$(dirname "$0")"
-PY_SCRIPT="$SCRIPT_DIR/Weather.py"
-BASH_FALLBACK="$SCRIPT_DIR/Weather.sh"
-
-# Function to check network connectivity
-check_network() {
-    # Try multiple methods to check network
-    if ping -c1 -W2 8.8.8.8 >/dev/null 2>&1; then
+run_backend() {
+    local result=0
+    # This is owned temporary output, never a user cache. Publish only after
+    # successful completion so a failed Python run cannot prepend partial JSON
+    # to the fallback's result. Bound output and the whole backend process group.
+    (ulimit -f 1024; exec timeout --kill-after=2s "$@") >"$work/out" 2>"$work/err" &
+    active_pid=$!
+    wait "$active_pid" || result=$?
+    active_pid=''
+    cat -- "$work/err" >&2
+    if ((result == 0)) && { [[ -s "$work/out" ]] || [[ "$requested_mode" == --test ]]; }; then
+        cat -- "$work/out"
         return 0
     fi
-    
-    if ping -c1 -W2 1.1.1.1 >/dev/null 2>&1; then
-        return 0
-    fi
-    
-    if curl -s --connect-timeout 3 "https://ipinfo.io" >/dev/null 2>&1; then
-        return 0
-    fi
-    
     return 1
 }
 
-# If no network, return offline status immediately
-if ! check_network; then
-    echo '{"text":"󰖪", "alt":"Offline", "tooltip":"No network connection"}'
-    exit 0
+if command -v python3 >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/Weather.py" ]]; then
+    if run_backend 60s python3 "$SCRIPT_DIR/Weather.py" "$@"; then exit 0; fi
+    printf '%s\n' 'Python weather unavailable; trying Bash weather.' >&2
 fi
-
-run_fallback() {
-    if [ -f "$BASH_FALLBACK" ]; then
-        # Invoke via bash to avoid requiring +x and ensure consistent shell
-        bash "$BASH_FALLBACK" "$@"
-        return $?
-    else
-        echo "Weather fallback not found: $BASH_FALLBACK" >&2
-        return 127
-    fi
-}
-
-if command -v python3 >/dev/null 2>&1; then
-    python3 "$PY_SCRIPT" "$@"
-    exit_code=$?
-    if [ "$exit_code" -eq 0 ]; then
-        exit 0
-    fi
-    echo "Weather.py failed with code $exit_code — falling back to Weather.sh" >&2
-    run_fallback "$@"
-    exit $?
-else
-    echo "python3 not found in PATH — falling back to Weather.sh" >&2
-    run_fallback "$@"
-    exit $?
+if [[ -f "$SCRIPT_DIR/Weather.sh" ]]; then
+    if run_backend 30s bash "$SCRIPT_DIR/Weather.sh" "$@"; then exit 0; fi
 fi
+printf '%s\n' '{"text":"󰖪","alt":"Unavailable","tooltip":"Weather unavailable","class":"unavailable"}'
+exit 1

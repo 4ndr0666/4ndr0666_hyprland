@@ -93,7 +93,6 @@ inputbar {
     text-color:                 @foreground;
     spacing:                    10px;
     border-radius:              12px;
-    border-color:               @foreground;
 	background-color:		    @background;
     children:                   [ "mode-switcher", "textbox-prompt-colon", "entry" ];
     border:                     1px;

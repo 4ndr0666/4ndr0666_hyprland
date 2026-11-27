@@ -67,7 +67,7 @@ start_optional_component() {
 
 record_component_state() {
   local process="$1"
-  if pgrep -x -- "$process" >/dev/null 2>&1; then
+  if pgrep -x -u "$(id -u)" -- "$process" >/dev/null 2>&1; then
     restore_components+=("$process")
   else
     local rc=$?
@@ -77,11 +77,12 @@ record_component_state() {
 
 stop_component() {
   local process="$1"
-  if pkill -- "$process" >/dev/null 2>&1; then
+  if pkill -x -u "$(id -u)" -- "$process" >/dev/null 2>&1; then
     return 0
+  else
+    local rc=$?
+    ((rc == 1)) || return "$rc"
   fi
-  local rc=$?
-  ((rc == 1)) || return "$rc"
 }
 
 restore_component_state() {
@@ -142,7 +143,7 @@ stop_component qs
 
 # Preserve the existing Waybar refresh signal, but classify only its documented
 # no-process status as benign.
-if pkill -SIGUSR2 waybar >/dev/null 2>&1; then
+if pkill -SIGUSR2 -x -u "$(id -u)" -- waybar >/dev/null 2>&1; then
   :
 else
   rc=$?
@@ -158,7 +159,8 @@ start_component swaync swaync
 swaync-client --reload-config
 
 if [[ -x "$USER_SCRIPTS/RainbowBorders.sh" ]]; then
-  start_component RainbowBorders "$USER_SCRIPTS/RainbowBorders.sh"
+  # This is a finite configuration update, not a session-owned daemon.
+  "$USER_SCRIPTS/RainbowBorders.sh"
 fi
 
 # All replacement processes survived their startup boundary; ownership now

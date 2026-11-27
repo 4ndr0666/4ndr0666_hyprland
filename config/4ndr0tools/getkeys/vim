@@ -1,0 +1,110 @@
+ _   _ _
+| | | (_)_ __ ___
+| | | | | '_ ` _ \
+\ \_/ / | | | | | |
+ \___/|_|_| |_| |_|
+
+Vim / Neovim is a highly configurable text editor built to make creating and changing any kind of text very efficient.
+	let mapleader="," - Config: Set Leader Key (add to your vimrc/init.vim)
+	h / j / k / l - Basic Movement: Left / Down / Up / Right
+	w / b / e - Basic Movement (Added): Move forward a word / backward a word / to end of word
+	W / B / E - Basic Movement (Added): Move forward a WORD / backward a WORD / to end of WORD (ignores punctuation)
+	0 / $ / ^ - Basic Movement: Start of the line / End of the line / First non-blank character of the line (Added ^)
+	gg / G / <number>G - Basic Movement: First line of file / Last line of file / Go to a specific line
+	i / a - Insert Mode: Insert at cursor / Insert after cursor
+	I / A - Insert Mode (Added): Insert at beginning of line / Append at end of line
+	o / O - Insert Mode: Open a new line below / Open a new line above (Added O)
+	/pattern / ?pattern - Search (Added): Search forward for pattern / Search backward for pattern
+	n / N - Search (Added): Repeat search in same direction / Repeat search in opposite direction
+	daw - Deletion: Delete a word around a character (e.g., daw" deletes the word and its surrounding quotes)
+	diw - Deletion: Delete a word inside a character (e.g., diw" deletes inner text, leaves quotes)
+	dw - Deletion: Delete to the end of a word
+	dd - Deletion: Delete the entire line
+	c - Deletion: Change without yanking (deletes and enters Insert mode)
+	x / X - Deletion (Added): Delete character under cursor / Delete character before cursor
+	D / C - Deletion (Added): Delete to end of line / Change to end of line
+	r / s - Text Manipulation (Added): Replace single character / Substitute character and enter insert mode
+	yy - Copy/Paste: Yank (copy) line
+	yw - Copy/Paste (Added): Yank to the end of a word
+	p / P - Copy/Paste: Paste after cursor / Paste before cursor (Added P)
+	ddp - Copy/Paste: Cut and paste line (effectively swaps line with the one below it)
+	u / Ctrl + r - Undo/Redo: Undo / Redo
+	v / V / Ctrl + v - Visual Mode: Character-wise selection / Line-wise selection / Block selection
+	di" / yi( - Text Objects: Delete inside quotes / Yank inside parentheses
+	= / gg=G - Indentation: Auto-indent current line / Auto-indent entire document
+	:%s/old/new/g - Find & Replace: Replace in entire file
+	:s/old/new/g - Find & Replace: Replace in current line
+	:set spell / :set nospell - Spell Check: Enable / Disable
+	:help <cmd> - Help: Open help for a command
+	Ctrl + u / Ctrl + d - Scrolling: Scroll up half-screen / Scroll down half-screen
+	H / M / L - Screen Positioning: Move to top of screen / Move to middle / Move to bottom
+	:wq / :q! - File Operations: Save and Quit / Quit without Saving
+	:w <filename> / :e <filename> - File Operations: Save as / Open a File
+	:w!! - File Operations: Save with Sudo
+	:split / :vsplit - Window Management: Horizontal split / Vertical split
+	<C-h> / <C-j> / <C-k> / <C-l> - Window Management: Navigate splits (Left/Down/Up/Right)
+	:tabnew <file> / :tabclose - Tabs: Open new tab / Close tab
+	:tabnext / :tabprev - Tabs: Cycle tabs
+	:bd / :buffers - Buffer Management: Close Buffer / List Buffers
+	:bnext / :bprev - Buffer Management: Next Buffer / Previous Buffer
+	Ctrl + o <cmd> - Shell: Execute one command in Insert mode
+	,s - Shell: Run Shellcheck on current file
+	,, - General: Quick Insert <++> Placeholder
+	S - General: Replace All in File (typically mapped to :%s//g)
+	,c - General: Compile File (LaTeX, Groff, etc.)
+	,p - General: Open Output File (e.g., PDF, HTML)
+	J - General (Added): Join current line with the line below it
+	% - General (Added): Jump to matching brace/parenthesis
+	m<char> / '<char> - Marks (Added): Set mark at cursor position / Jump to mark
+	q<char> / @<char> - Macros (Added): Start recording macro to register / Playback macro
+	:PlugInstall / :PlugUpdate - vim-plug: Install Plugins / Update Plugins
+	:PlugClean / :PlugStatus - vim-plug: Clean Unused Plugins / Check Plugin Status
+	call plug#begin('~/.vim/plugged') - Config: vim-plug initialization
+	Plug 'preservim/nerdtree' - Config (vim-plug): Install NERDTree
+	Plug 'junegunn/fzf', { 'do': { -> fzf#install() } } - Config (vim-plug): Install fzf
+	Plug 'vim-airline/vim-airline' - Config (vim-plug): Install vim-airline
+	Plug 'Valloric/YouCompleteMe' - Config (vim-plug): Install YouCompleteMe
+	Plug 'vim-syntastic/syntastic' - Config (vim-plug): Install syntastic
+	Plug 'itchyny/lightline.vim' - Config (vim-plug): Install lightline
+	Plug 'dense-analysis/ale' - Config (vim-plug): Install ALE (Asynchronous Lint Engine)
+	call plug#end() - Config: vim-plug end initialization
+	ysiw) / cs"' / ds" - vim-surround: Surround word with parentheses / Change surrounding quotes / Delete surrounding quotes
+	,n / o / t - NERDTree: Toggle NERDTree / Open file / Open in new tab
+	I / m - NERDTree: Toggle hidden files / Open menu
+	gcc / gc - vim-commentary: Comment out a line / Comment motion
+	:ALEFix - ALE: Automatically fix issues using supported linters/formatters
+	:ALELint - ALE: Trigger linting manually on the current file
+	:ALENext / :ALEPrevious - ALE: Next error/warning / Previous error/warning
+	:ALEToggle / :ALEInfo - ALE: Enable or disable ALE linting on the fly / Show detailed ALE status
+	]e / [e - ALE Mappings: nnoremap <silent> ]e :ALENext<CR> / nnoremap <silent> [e :ALEPrevious<CR>
+	<Tab> / <S-Tab> / <CR> - nvim-cmp: Next suggestion / Previous suggestion / Confirm selection
+	.md, .Rmd, .markdown - Vimwiki: File Extensions Supported
+	,v - Vimwiki: Open Vimwiki Index
+	set autoindent - Option: Enable automatic indentation
+	set tabstop=4 / set shiftwidth=4 - Option: Set tab width to 4 spaces / Set indentation width to 4 spaces
+	set expandtab - Option: Use spaces instead of tabs
+	set number / set relativenumber - Option: Show absolute line numbers / Show relative line numbers
+	set hlsearch / set incsearch - Option: Highlight search results / Incremental search
+	set ignorecase / set smartcase - Option: Case-insensitive search / Case-sensitive if uppercase letters present
+	syntax on - Option: Enable syntax highlighting
+	set mouse=a - Option: Enable mouse support
+	set wrap - Option: Enable line wrapping (or use 'nowrap' to disable)
+	nnoremap <leader>w :w<CR> - Custom Bind: Quick Save
+	nnoremap <leader>q :q<CR> - Custom Bind: Quick Quit
+	nnoremap <leader>n :NERDTreeToggle<CR> - Custom Bind: Toggle NERDTree
+	nnoremap <C-h/j/k/l> <C-w>h/j/k/l - Custom Bind: Window Navigation mapping
+	vnoremap p "_dP - Custom Bind: Visual Mode Paste (without affecting the default register)
+	autocmd BufWritePre * %s/\s\+$//e - Autocommand: Remove Trailing Whitespace on Save
+	autocmd FileType * setlocal formatoptions-=cro - Autocommand: Disable Auto-Commenting on New Lines
+	<C-n> / <C-p> / <C-x> - vim-visual-multi: Select Next Occurrence / Select Previous Occurrence / Remove Current Selection
+	Resource: Neovim Documentation - https://neovim.io/doc/
+	Resource: Vim Documentation - https://vimhelp.org/
+	Resource: Vim Wiki - https://vim.fandom.com/wiki/Vim_Wiki
+	Resource: vim-plug GitHub - https://github.com/junegunn/vim-plug
+	Resource: ALE GitHub - https://github.com/dense-analysis/ale
+	Resource: vim-visual-multi GitHub - https://github.com/mg979/vim-visual-multi
+
+Zsh bookmarks in Neovim
+	With ~/.config/zsh/vim-shortcuts.vim loaded, type ;ID in the Ex command line
+	:edit ;bd then Enter opens the Zsh directory bookmark table
+	:verbose cmap ;bd shows whether the bookmark map loaded and where it came from

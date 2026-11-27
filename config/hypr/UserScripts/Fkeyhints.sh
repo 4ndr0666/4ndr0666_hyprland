@@ -3,14 +3,7 @@
 # GDK BACKEND. Force wayland for Hyprland compatibility
 BACKEND=wayland
 
-# Check if rofi or yad is running and kill them if they are
-if pidof rofi > /dev/null; then
-  pkill rofi
-fi
-
-if pidof yad > /dev/null; then
-  pkill yad
-fi
+# Dialogs from other invocations and sessions are left intact.
 
 # ==============================================================================
 # DATA PAYLOAD: Array implementation guarantees syntax integrity and prevents
@@ -39,3 +32,5 @@ GDK_BACKEND=$BACKEND yad \
 "F11" "Fullscreen" "(FS)" \
 "F12" "Dev Tools" "(Toggle)" \
 "" "" ""
+hint_status=$?
+case "$hint_status" in 0|1|252) exit 0 ;; *) exit "$hint_status" ;; esac

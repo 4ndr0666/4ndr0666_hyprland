@@ -12,7 +12,8 @@ grep -q '^rollback()' "$SCRIPT"
 grep -q '^trap cleanup EXIT$' "$SCRIPT"
 grep -q 'restore_rofi=1' "$SCRIPT"
 grep -q 'swaync-client --reload-config' "$SCRIPT"
-grep -q 'start_component RainbowBorders' "$SCRIPT"
+grep -Fq '"${USER_SCRIPTS}/RainbowBorders.sh"' "$SCRIPT"
+! grep -q 'start_component RainbowBorders' "$SCRIPT"
 grep -q 'started_pids=()' "$SCRIPT"
 
 if grep -Eq 'pidof .*pkill|pkill .*\|\| true' "$SCRIPT"; then

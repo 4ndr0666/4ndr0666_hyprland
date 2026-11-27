@@ -220,6 +220,10 @@ restore_user_configs "$LOG" "$EXPRESS_MODE" "$INSTALLED_VERSION_AT_START"
 restore_user_scripts "$LOG" "$EXPRESS_MODE"
 restore_hypr_files "$LOG" "$EXPRESS_MODE"
 
+# Sources alone do not provide the commands used by the user's keybindings.
+# Wire only missing user-local launchers; existing commands remain user-owned.
+python3 "$SOURCE_ROOT/scripts/deploy_user_tools.py" 2>&1 | tee -a "$LOG"
+
 PICTURES_DIR="$(xdg-user-dir PICTURES 2>/dev/null || printf '%s' "$HOME/Pictures")"
 mkdir -p "$PICTURES_DIR/wallpapers"
 cp -a -- "$SCRIPT_DIR/wallpapers/." "$PICTURES_DIR/wallpapers/"

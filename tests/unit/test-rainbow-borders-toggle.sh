@@ -32,7 +32,8 @@ REFRESH="$HOME/.config/hypr/scripts/Refresh.sh"
 cat >"$TMP/bin/hyprctl" <<'STUB'
 #!/usr/bin/env bash
 printf 'hyprctl:%s\n' "$*" >>"$RAINBOW_TEST_LOG"
-[[ "${RAINBOW_HYPRCTL_FAIL:-0}" != 1 ]]
+[[ "${RAINBOW_HYPRCTL_FAIL:-0}" != 1 ]] || exit 1
+printf '%s\n' "${RAINBOW_HYPRCTL_REPLY:-ok}"
 STUB
 cat >"$REFRESH" <<'STUB'
 #!/usr/bin/env bash
@@ -42,13 +43,13 @@ STUB
 chmod +x "$TMP/bin/hyprctl" "$REFRESH"
 
 make_active() {
-    printf '#!/usr/bin/env bash\nEFFECT_TYPE="wallust_random"\nexit 0\n' >"$ACTIVE"
+    printf '#!/usr/bin/env bash\nEFFECT_TYPE="wallust_random"\nprintf "borders\\n" >> "$RAINBOW_TEST_LOG"\n[[ "${RAINBOW_REFRESH_FAIL:-0}" != 1 ]]\n' >"$ACTIVE"
     chmod +x "$ACTIVE"
 }
 reset_state() {
     rm -f -- "$ACTIVE" "$DISABLED"
     : >"$RAINBOW_TEST_LOG"
-    unset RAINBOW_HYPRCTL_FAIL RAINBOW_REFRESH_FAIL
+    unset RAINBOW_HYPRCTL_FAIL RAINBOW_REFRESH_FAIL RAINBOW_HYPRCTL_REPLY
 }
 
 # Exercise the actual Quick Settings CLI entry point against a staged HOME.
@@ -64,7 +65,7 @@ make_active
 mv -- "$ACTIVE" "$DISABLED"
 bash "$QUICK_SETTINGS" --toggle-rainbow-borders || fail "Quick Settings CLI failed to enable borders"
 [[ -x "$ACTIVE" && ! -e "$DISABLED" ]] || fail "Quick Settings CLI did not enable the disabled script"
-grep -Fxq 'refresh' "$RAINBOW_TEST_LOG" || fail "Quick Settings CLI did not refresh runtime"
+grep -Fxq 'borders' "$RAINBOW_TEST_LOG" || fail "Quick Settings CLI did not refresh runtime"
 
 # Active -> disabled; compositor reload must succeed.
 reset_state
@@ -79,7 +80,7 @@ make_active
 mv -- "$ACTIVE" "$DISABLED"
 bash "$HELPER" toggle || fail "disabled-to-active toggle failed"
 [[ -x "$ACTIVE" && ! -e "$DISABLED" ]] || fail "enable did not restore active state"
-grep -Fxq 'refresh' "$RAINBOW_TEST_LOG" || fail "enable did not refresh runtime"
+grep -Fxq 'borders' "$RAINBOW_TEST_LOG" || fail "enable did not refresh runtime"
 
 # Reload failure must restore active state.
 reset_state
@@ -134,7 +135,7 @@ reset_state
 make_active
 bash "$HELPER" --mode rainbow || fail "mode change failed"
 grep -Fxq 'EFFECT_TYPE="rainbow"' "$ACTIVE" || fail "successful mode change did not persist the requested mode"
-grep -Fxq 'refresh' "$RAINBOW_TEST_LOG" || fail "mode change did not refresh runtime"
+grep -Fxq 'borders' "$RAINBOW_TEST_LOG" || fail "mode change did not refresh runtime"
 
 # Failed mode refresh restores the original script and mode.
 reset_state
@@ -174,3 +175,9 @@ if bash "$HELPER" toggle >/dev/null 2>&1; then fail "missing state incorrectly r
 
 printf '%s\n' '[PASS] Rainbow Borders toggle and mode transitions are transactional, propagate failures, and fail closed'
 
+
+reset_state
+make_active
+export RAINBOW_HYPRCTL_REPLY='error: reload rejected'
+if bash "$HELPER" --disable >/dev/null 2>&1; then fail "zero-exit reload rejection returned success"; fi
+[[ -x "$ACTIVE" && ! -e "$DISABLED" ]] || fail "rejected reload lost the original active state"

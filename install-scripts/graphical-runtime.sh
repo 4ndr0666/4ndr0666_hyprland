@@ -9,6 +9,7 @@ HYPR_HOME="$HOME/.config/hypr"
 ENTRYPOINT="$HYPR_HOME/hyprland.lua"
 STARTUP="$HYPR_HOME/configs/Startup_Apps.lua"
 INITIALIZER="$HYPR_HOME/UserScripts/4ndr0init.sh"
+NETWORK_BACKEND="$HYPR_HOME/UserScripts/NetworkBackend.py"
 
 fail() {
   printf '[ERROR] Graphical runtime deployment: %s\n' "$*" >&2
@@ -17,10 +18,32 @@ fail() {
 
 for source in \
   "$CONFIG_ROOT/UserScripts/4ndr0init.sh" \
+  "$CONFIG_ROOT/UserScripts/NetworkBackend.py" \
   "$CONFIG_ROOT/configs/Startup_Apps.lua"; do
   [[ -f "$source" && -r "$source" ]] || fail "required repository source is missing or unreadable: $source"
 done
 [[ -f "$ENTRYPOINT" && -r "$ENTRYPOINT" ]] || fail "Hyprland Lua entrypoint is missing or unreadable: $ENTRYPOINT. Deploy a compatible Hyprland configuration before installing mandatory runtime hooks."
+
+# UserScripts is user-owned. Stop before making any changes when an existing
+# initializer differs; a backup does not make overwriting customization safe.
+if [[ -e "$INITIALIZER" || -L "$INITIALIZER" ]]; then
+  [[ ! -L "$INITIALIZER" && -f "$INITIALIZER" && -x "$INITIALIZER" ]] ||
+    fail "existing user initializer is not an executable regular file; preserved: $INITIALIZER"
+  if ! cmp -s -- "$CONFIG_ROOT/UserScripts/4ndr0init.sh" "$INITIALIZER"; then
+    # Exact reviewed legacy versions may upgrade; unknown personalization stays.
+    actual_sha="$(sha256sum -- "$INITIALIZER")"
+    case "${actual_sha%% *}" in
+      4720b7baa7140a606fa0e3ca7262c7d76afec5002afbfded408d1d003cd078f3|7f4aece2219130f08b05af05553ea2ec67ba4eecce5096cba0694248a2dba900) ;;
+      *) fail "existing user initializer differs from the runtime candidate; preserved: $INITIALIZER" ;;
+    esac
+  fi
+fi
+if [[ -e "$NETWORK_BACKEND" || -L "$NETWORK_BACKEND" ]]; then
+  [[ ! -L "$NETWORK_BACKEND" && -f "$NETWORK_BACKEND" && -x "$NETWORK_BACKEND" ]] ||
+    fail "existing network helper is not an executable regular file; preserved: $NETWORK_BACKEND"
+  cmp -s -- "$CONFIG_ROOT/UserScripts/NetworkBackend.py" "$NETWORK_BACKEND" ||
+    fail "existing user network helper differs from the runtime candidate; preserved: $NETWORK_BACKEND"
+fi
 
 source "$SCRIPT_DIR/core/files.sh"
 
@@ -28,16 +51,37 @@ mkdir -p "$HYPR_HOME/configs" "$HYPR_HOME/UserScripts"
 
 # Replace only the owned initializer when its contents differ. Existing
 # versions are backed up through the canonical file-state manifest.
-if [[ -L "$INITIALIZER" ]] || ! cmp -s -- "$CONFIG_ROOT/UserScripts/4ndr0init.sh" "$INITIALIZER" 2>/dev/null; then
+if ! cmp -s -- "$CONFIG_ROOT/UserScripts/4ndr0init.sh" "$INITIALIZER"; then
   file_state_atomic_replace "$CONFIG_ROOT/UserScripts/4ndr0init.sh" "$INITIALIZER"
 fi
 chmod +x -- "$INITIALIZER"
+if [[ -L "$NETWORK_BACKEND" ]] || ! cmp -s -- "$CONFIG_ROOT/UserScripts/NetworkBackend.py" "$NETWORK_BACKEND" 2>/dev/null; then
+  file_state_atomic_replace "$CONFIG_ROOT/UserScripts/NetworkBackend.py" "$NETWORK_BACKEND"
+fi
+chmod +x -- "$NETWORK_BACKEND"
+
+# Reconcile the exact captured first-boot consumer with sole daemon ownership.
+# Unknown local versions remain user-owned and require separate review.
+FIRST_BOOT="$HYPR_HOME/initial-boot.sh"
+if [[ -f "$FIRST_BOOT" && ! -L "$FIRST_BOOT" ]]; then
+  first_boot_sha="$(sha256sum -- "$FIRST_BOOT")"
+  if [[ "${first_boot_sha%% *}" == 555cc5e7ca9380286615e6171c496cacf43e8ab83dab45b9c065b5e727c3d50b ]]; then
+    file_state_atomic_replace "$CONFIG_ROOT/initial-boot.sh" "$FIRST_BOOT"
+  fi
+fi
 
 # Preserve user startup additions. Copy the repository default only when no
 # Startup_Apps module exists; otherwise inject just the mandatory initializer
 # hook if it is absent.
 if [[ ! -f "$STARTUP" ]]; then
   file_state_atomic_replace "$CONFIG_ROOT/configs/Startup_Apps.lua" "$STARTUP"
+elif [[ ! -L "$STARTUP" ]]; then
+  # Upgrade the exact reviewed desktop module: it launches a second wallpaper
+  # daemon and unconditionally starts NM applets on the networkd Pi.
+  startup_sha="$(sha256sum -- "$STARTUP")"
+  if [[ "${startup_sha%% *}" == 30e72ee267f1c43ee7f416434205777488e73b75a1890eb1f093c264e091c958 ]]; then
+    file_state_atomic_replace "$CONFIG_ROOT/configs/Startup_Apps.lua" "$STARTUP"
+  fi
 fi
 
 if ! grep -Fq 'hl.exec_cmd(UserScripts .. "/4ndr0init.sh")' "$STARTUP"; then

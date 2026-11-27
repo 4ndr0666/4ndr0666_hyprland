@@ -1,0 +1,6 @@
+{
+  "source": "Exact reconstructed personal desktop capture; matches original capture-manifest.json",
+  "sha256": "a98916a9f7d78529ecc385e0bea2e86ba255bdd3ab67de1ee62d52f873d65b31",
+  "user_authorization": "Remove game mode.",
+  "disposition": "Intentional retirement; preserve original in receiving backup and inert compatibility notice for stale external launchers."
+}

@@ -42,6 +42,7 @@
 	],
 
 "modules-right": [
+    "custom/transmission",
 	"tray",
 	"network#4ndr0666",
 	"custom/separator#blank",

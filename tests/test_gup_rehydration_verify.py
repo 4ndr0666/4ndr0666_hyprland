@@ -21,6 +21,8 @@ class RehydrationVerificationTests(unittest.TestCase):
         folder=self.root/"config/hypr"; folder.mkdir(parents=True); old=folder/"old.conf"; old.write_bytes(b"legacy\n\x00bytes\n")
         first=commit(self.root,"historical configuration"); old.unlink(); (folder/"new.lua").write_bytes(b"return true\n"); second=commit(self.root,"translated configuration")
         result=self.invoke(); self.assertEqual(result.returncode,0,result.stderr); report=json.loads(result.stdout)
+        self.assertEqual(report["schema_version"],3)
+        self.assertIn("every reachable commit that changes the selected scope",report["scope_snapshot_policy"])
         self.assertIn(first,{x["commit"] for x in report["commits"]}); self.assertIn(second,{x["commit"] for x in report["commits"]})
         first_commit=next(x for x in report["commits"] if x["commit"]==first)
         self.assertEqual(report["object_pins"][first]["git_object_type"],"commit")
@@ -31,6 +33,46 @@ class RehydrationVerificationTests(unittest.TestCase):
         self.assertEqual(pin["sha256"],hashlib.sha256(b"legacy\n\x00bytes\n").hexdigest()); self.assertEqual(pin["git_object_id"],pin["git_object_id_recomputed"])
         self.assertEqual(record["versions"][0]["git_show_spec"],f"{first}:config/hypr/old.conf")
         repeat=self.invoke(); self.assertEqual(repeat.returncode,0,repeat.stderr); self.assertEqual(repeat.stdout,result.stdout)
+    def test_pins_complete_reachable_object_graph_not_only_scope_objects(self):
+        folder=self.root/"config/hypr/nested"; folder.mkdir(parents=True)
+        (folder/"active.lua").write_text("return true\n")
+        outside=self.root/"docs/notes.md"; outside.parent.mkdir(parents=True); outside.write_text("out-of-scope content\n")
+        first=commit(self.root,"scope and out-of-scope files")
+        git(self.root,"tag","-a","annotated-fixture","-m","tag object must be pinned")
+        result=self.invoke(); self.assertEqual(result.returncode,0,result.stderr); report=json.loads(result.stdout)
+        reachable=set(git(self.root,"rev-list","--objects","--exclude=refs/stash","--all","HEAD").splitlines())
+        expected={line.split()[0] for line in reachable}
+        expected.update(line.split("\t",1)[1] for line in git(self.root,"for-each-ref","--format=%(refname)\t%(objectname)","refs/heads","refs/tags","refs/remotes").splitlines())
+        self.assertEqual(set(report["object_pins"]),expected)
+        self.assertEqual(report["reachable_object_count"],len(expected))
+        self.assertEqual(sum(report["reachable_object_type_counts"].values()),len(expected))
+        self.assertTrue(report["verification"]["all_reachable_objects_pinned"])
+        self.assertTrue(report["verification"]["all_git_object_ids_recomputed"])
+        self.assertTrue(report["verification"]["all_git_objects_sha256_pinned"])
+        outside_blob=git(self.root,"rev-parse","HEAD:docs/notes.md")
+        nested_tree=git(self.root,"rev-parse","HEAD:config/hypr/nested")
+        tag_object=git(self.root,"rev-parse","refs/tags/annotated-fixture")
+        self.assertIn(outside_blob,report["object_pins"])
+        self.assertEqual(report["object_pins"][outside_blob]["sha256"],hashlib.sha256(b"out-of-scope content\n").hexdigest())
+        self.assertNotIn(outside_blob,report["blob_pins"],"scope blob pins must retain their original scope")
+        self.assertEqual(report["object_pins"][nested_tree]["git_object_type"],"tree")
+        self.assertEqual(report["object_pins"][tag_object]["git_object_type"],"tag")
+        self.assertIn(first,{row["commit"] for row in report["commits"]})
+
+    def test_scope_snapshots_skip_unrelated_commits_but_pin_full_history(self):
+        folder=self.root/"config/hypr"; folder.mkdir(parents=True)
+        old=folder/"old.conf"; old.write_text("old\n"); first=commit(self.root,"scoped baseline")
+        unrelated=self.root/"README.md"; unrelated.write_text("unrelated change\n"); outside=commit(self.root,"unrelated repository change")
+        old.unlink(); (folder/"new.lua").write_text("return true\n"); last=commit(self.root,"scoped migration")
+        result=self.invoke(); self.assertEqual(result.returncode,0,result.stderr); report=json.loads(result.stdout)
+        self.assertEqual(report["reachable_commit_count"],3)
+        self.assertEqual(report["scope_state_commit_count"],2)
+        self.assertEqual(set(report["scope_state_commits"]),{first,last})
+        self.assertNotIn(outside,report["scope_state_commits"])
+        self.assertEqual({x["commit"] for x in report["commits"]},{first,outside,last})
+        self.assertTrue(all(report["object_pins"][oid]["git_object_id"]==oid for oid in (first,outside,last)))
+        self.assertEqual(report["historical_path_version_count"],2)
+
     def test_strict_fails_for_unresolved_historical_path(self):
         folder=self.root/"config/hypr"; folder.mkdir(parents=True); (folder/"old.conf").write_text("old\n"); commit(self.root,"old")
         (folder/"old.conf").unlink(); (folder/"new.lua").write_text("new\n"); commit(self.root,"new")
@@ -65,6 +107,18 @@ class RehydrationVerificationTests(unittest.TestCase):
         object_path.unlink()
         result=self.invoke()
         self.assertEqual(result.returncode,2,result.stderr)
+    def test_missing_out_of_scope_blob_fails_closed(self):
+        folder=self.root/"config/hypr"; folder.mkdir(parents=True); (folder/"active.lua").write_text("return true\n")
+        outside=self.root/"README.md"; outside.write_text("reachable but outside the selected scope\n")
+        commit(self.root,"scope and out-of-scope blob")
+        oid=git(self.root,"rev-parse","HEAD:README.md")
+        object_path=self.root/".git"/"objects"/oid[:2]/oid[2:]
+        self.assertTrue(object_path.is_file(),f"expected loose out-of-scope blob at {object_path}")
+        object_path.unlink()
+        result=self.invoke()
+        self.assertEqual(result.returncode,2,result.stderr)
+        self.assertTrue(any(token in result.stderr.lower() for token in ("missing", "unable", "bad object", "could not")),result.stderr)
+
     def test_authorized_subtree_disposes_existing_historical_paths(self):
         folder=self.root/"config/hypr/legacy"; folder.mkdir(parents=True)
         old=folder/"old.conf"; old.write_text("legacy behavior\\n"); commit(self.root,"historical legacy configuration")
@@ -111,6 +165,42 @@ class RehydrationVerificationTests(unittest.TestCase):
         self.assertIn("overlapping subtree retirement",result.stderr)
 
 
+    def test_suk_operational_refs_are_excluded_but_remote_refs_are_included(self):
+        folder=self.root/"config/hypr"; folder.mkdir(parents=True); (folder/"current.lua").write_text("return true\n")
+        main_commit=commit(self.root,"main source history")
+        main_branch=git(self.root,"branch","--show-current")
+
+        git(self.root,"checkout","-b","accepted-side")
+        (folder/"side-only.conf").write_text("accepted remote branch history\n")
+        side_commit=commit(self.root,"accepted remote branch history")
+        side_blob=git(self.root,"rev-parse","HEAD:config/hypr/side-only.conf")
+        git(self.root,"checkout",main_branch)
+        git(self.root,"branch","-D","accepted-side")
+        git(self.root,"update-ref","refs/remotes/origin/accepted-side",side_commit)
+
+        git(self.root,"checkout","-b","suk-wip-fixture")
+        (folder/"wip-only.conf").write_text("operational backup only\n")
+        wip_commit=commit(self.root,"SUK operational WIP backup")
+        wip_blob=git(self.root,"rev-parse","HEAD:config/hypr/wip-only.conf")
+        git(self.root,"checkout",main_branch)
+        git(self.root,"branch","-D","suk-wip-fixture")
+        git(self.root,"update-ref","refs/suk/wip-backups/test",wip_commit)
+
+        result=self.invoke(); self.assertEqual(result.returncode,0,result.stderr); report=json.loads(result.stdout)
+        commit_ids={row["commit"] for row in report["commits"]}
+        self.assertIn(main_commit,commit_ids)
+        self.assertIn(side_commit,commit_ids,"accepted remote-tracking refs must be included")
+        self.assertNotIn(wip_commit,commit_ids,"SUK operational refs must not become source history")
+        self.assertIn(side_blob,report["object_pins"])
+        self.assertNotIn(wip_blob,report["object_pins"])
+        paths={row["path"] for row in report["path_records"]}
+        self.assertIn("config/hypr/side-only.conf",paths)
+        self.assertNotIn("config/hypr/wip-only.conf",paths)
+        self.assertIn("refs/remotes/origin/accepted-side",{line.split("\t",1)[0] for line in report["refs"]})
+        excluded={row["ref"]:row["reason"] for row in report["excluded_refs"]}
+        self.assertIn("refs/suk/wip-backups/test",excluded)
+        self.assertIn("SUK operational",excluded["refs/suk/wip-backups/test"])
+
     def test_stash_ref_is_excluded_from_historical_inventory(self):
         folder=self.root/"config/hypr"; folder.mkdir(parents=True)
         (folder/"current.lua").write_text("return true\\n")
@@ -121,6 +211,7 @@ class RehydrationVerificationTests(unittest.TestCase):
         stash_folder=self.root/"config/hypr"; stash_folder.mkdir(parents=True,exist_ok=True)
         (stash_folder/"stash-only.conf").write_text("uncommitted stash history\\n")
         stash_commit=commit(self.root,"synthetic stash-only history")
+        stash_blob=git(self.root,"rev-parse","HEAD:config/hypr/stash-only.conf")
         git(self.root,"checkout",main_branch)
         git(self.root,"branch","-D","stash-fixture")
         git(self.root,"update-ref","refs/stash",stash_commit)
@@ -128,6 +219,10 @@ class RehydrationVerificationTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         report=json.loads(result.stdout)
         self.assertNotIn(stash_commit,{item["commit"] for item in report["commits"]})
+        self.assertIn("refs/stash",{item["ref"] for item in report["excluded_refs"]})
+        self.assertNotIn("refs/stash",{line.split("\t",1)[0] for line in report["refs"]})
+        self.assertNotIn(stash_commit,report["object_pins"])
+        self.assertNotIn(stash_blob,report["object_pins"])
         self.assertNotIn("config/hypr/stash-only.conf",{item["path"] for item in report["path_records"]})
         self.assertFalse(any(ref.startswith("refs/stash:") for ref in report["refs"]))
 

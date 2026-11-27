@@ -1,62 +1,43 @@
 #!/usr/bin/env bash
 # /* ----  https://github.com/4ndr0666  ---- */  ##
-# Playerctl
-
-music_icon="$HOME/.config/swaync/icons/music.png"
-
-# Play the next track
-play_next() {
-  playerctl next
-  show_music_notification
+# Playerctl; one action, no retry, and notifications never mask its result.
+set -Eeuo pipefail
+usage() {
+    printf '%s\n' "Usage: ${0##*/} [--nxt|--prv|--pause|--stop]" \
+        'Common commands: --nxt next track; --prv previous track; --pause play/pause; --stop stop.'
 }
-
-# Play the previous track
-play_previous() {
-  playerctl previous
-  show_music_notification
-}
-
-# Toggle play/pause
-toggle_play_pause() {
-  playerctl play-pause
-  sleep 0.1
-  show_music_notification
-}
-
-# Stop playback
-stop_playback() {
-  playerctl stop
-  notify-send -e -u low -i $music_icon " Playback:" " Stopped"
-}
-
-# Display notification with song information
-show_music_notification() {
-  status=$(playerctl status)
-  if [[ "$status" == "Playing" ]]; then
-    song_title=$(playerctl metadata title)
-    song_artist=$(playerctl metadata artist)
-    notify-send -e -u low -i $music_icon "Now Playing:" "$song_title by $song_artist"
-  elif [[ "$status" == "Paused" ]]; then
-    notify-send -e -u low -i $music_icon " Playback:" " Paused"
-  fi
-}
-
-# Get media control action from command line argument
-case "$1" in
-"--nxt")
-  play_next
-  ;;
-"--prv")
-  play_previous
-  ;;
-"--pause")
-  toggle_play_pause
-  ;;
-"--stop")
-  stop_playback
-  ;;
-*)
-  echo "Usage: $0 [--nxt|--prv|--pause|--stop]"
-  exit 1
-  ;;
+case "${1:-}" in
+    --nxt) action=next ;;
+    --prv) action=previous ;;
+    --pause) action=play-pause ;;
+    --stop) action=stop ;;
+    --help|-h) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
 esac
+for tool in playerctl timeout; do
+    command -v "$tool" >/dev/null || { printf 'Media control unavailable: %s is missing.\n' "$tool" >&2; exit 127; }
+done
+timeout 10 playerctl "$action" || { status=$?; printf '%s\n' 'Playback command failed; no success notification sent.' >&2; exit "$status"; }
+
+# Keep the existing short play/pause settling delay. Do not repeat a command if
+# its result or an optional metadata/notification read is uncertain.
+[[ $action == play-pause ]] && sleep 0.1
+if [[ $action == stop ]]; then
+    title=' Playback:'; message=' Stopped'
+else
+    state=$(timeout 10 playerctl status) || { printf '%s\n' 'Playback command completed; status unavailable.' >&2; exit 0; }
+    case "$state" in
+        Playing)
+            song_title=$(timeout 10 playerctl metadata title) || song_title='Unknown title'
+            song_artist=$(timeout 10 playerctl metadata artist) || song_artist='Unknown artist'
+            title='Now Playing:'; message="$song_title by $song_artist" ;;
+        Paused) title=' Playback:'; message=' Paused' ;;
+        *) exit 0 ;;
+    esac
+fi
+if command -v notify-send >/dev/null; then
+    music_icon=audio-x-generic-symbolic
+    image="$HOME/.config/swaync/icons/music.png"
+    [[ -f "$image" ]] && music_icon="$image"
+    timeout 5 notify-send -e -u low -i "$music_icon" -- "$title" "$message" || printf '%s\n' 'Playback command completed; notification unavailable.' >&2
+fi

@@ -5,6 +5,9 @@
 local mainMod = "SUPER"
 local UserScripts = os.getenv("HOME") .. "/.config/hypr/UserScripts"
 local term = _G.user_defaults and _G.user_defaults.term or "kitty"
+-- start-hyprland may inherit a PATH without ~/.local/bin. Use the installed
+-- user-local launch names explicitly, including homes containing spaces.
+local user_bin = os.getenv("HOME") .. "/.local/bin/"
 
 -- Fkeyhints
 hl.bind(mainMod .. " + SHIFT + H", hl.dsp.exec_cmd(UserScripts .. "/Fkeyhints.sh"), { description = "Brave Keybinds" })
@@ -13,18 +16,17 @@ hl.bind(mainMod .. " + SHIFT + H", hl.dsp.exec_cmd(UserScripts .. "/Fkeyhints.sh
 hl.bind(mainMod .. " + P", hl.dsp.exec_cmd(UserScripts .. "/colorpicker"), { description = "Colorpicker" })
 
 -- F2
-hl.bind(mainMod .. " + F2", hl.dsp.exec_cmd(term .. " -e yazi " .. os.getenv("HOME") .. "/.cache/yazi"), { description = "Yazi" })
+hl.bind(mainMod .. " + F2", hl.dsp.exec_cmd(term .. " -e lf"), { description = "LF" })
 
 -- F3
 hl.bind(mainMod .. " + F3", hl.dsp.exec_cmd(term .. " -e micro"), { description = "Micro" })
 hl.bind(mainMod .. " + SHIFT + F3", hl.dsp.exec_cmd(term .. " -e nvim"), { description = "Neovim" })
 
 -- F5
-hl.bind(mainMod .. " + F5", hl.dsp.exec_cmd("python3 /usr/local/bin/play-with-mpv.py"), { description = "Play-with-mpv" })
+hl.bind(mainMod .. " + F5", hl.dsp.exec_cmd("bash -c 'exec \"$HOME/.config/hypr/scripts/PlayWithMPV.sh\"'"), { description = "Play-with-mpv" })
 
 -- F6
 hl.bind(mainMod .. " + F6", hl.dsp.exec_cmd("/sbin/vidcut"), { description = "Vidcut" })
-hl.bind(mainMod .. " + SHIFT + F6", hl.dsp.exec_cmd("losslesscut"), { description = "Losslesscut" })
 
 -- F7
 hl.bind(mainMod .. " + F7", hl.dsp.exec_cmd("jdownloader"), { description = "Jdownloader" })
@@ -32,14 +34,14 @@ hl.bind(mainMod .. " + SHIFT + F7", hl.dsp.exec_cmd("bash " .. os.getenv("HOME")
 
 -- F8
 hl.bind(mainMod .. " + F8", hl.dsp.exec_cmd("bash 4ndr0service"), { description = "4ndr0service" })
-hl.bind(mainMod .. " + SHIFT + F8", hl.dsp.exec_cmd("bash /usr/local/bin/trigger_oom.sh"), { description = "OOM Killer" })
+hl.bind(mainMod .. " + SHIFT + F8", hl.dsp.exec_cmd(term .. " -e " .. string.format("%q", user_bin .. "4ndr0pac")), { description = "4ndr0pac" })
 
 -- F9
-hl.bind(mainMod .. " + F9", hl.dsp.exec_cmd(term .. " -e " .. os.getenv("HOME") .. "/.local/bin/torwrap /dev/null 2>&1"), { description = "Torwrap" })
+hl.bind(mainMod .. " + F9", hl.dsp.exec_cmd(term .. " -e " .. string.format("%q", os.getenv("HOME") .. "/.local/bin/torwrap")), { description = "Torwrap" })
 
 -- F10
-hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("mpv"), { description = "MPV" })
-hl.bind(mainMod .. " + SHIFT + F10", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.local/bin/wl-media >/dev/null 2>&1"), { description = "Wl-Media" })
+hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("mpv --player-operation-mode=pseudo-gui"), { description = "MPV" })
+hl.bind(mainMod .. " + SHIFT + F10", hl.dsp.exec_cmd(string.format("%q", user_bin .. "wofi_media.sh")), { description = "Wofi Media" })
 
 -- F12
 hl.bind(mainMod .. " + F12", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.local/bin/wl-record >/dev/null 2>&1"), { description = "Wl-record" })
@@ -74,17 +76,21 @@ hl.bind(mainMod .. " + 9", hl.dsp.focus({ workspace = 9 }), { description = "foc
 hl.bind(mainMod .. " + 0", hl.dsp.focus({ workspace = 10 }), { description = "focus workspace 10" })
 
 -- J/K Global Window Cycling
--- Dynamically routes the shell command based on layout to bypass Lua API strict validation.
+-- Dispatch directly through the native Lua API for the active layout.
 local function cycle_window(direction)
     local layout = hl.get_config("general.layout")
     if layout == "master" then
         hl.dispatch(hl.dsp.layout(direction == "next" and "cyclenext" or "cycleprev"))
     else
-        hl.dispatch(hl.dsp.window.cycle_next({ prev = (direction ~= "next") }))
+        hl.dispatch(hl.dsp.window.cycle_next({ next = (direction == "next") }))
     end
 end
 
+-- User bindings replace the defaults so one keypress runs one action.
+hl.unbind(mainMod .. " + J")
+hl.unbind(mainMod .. " + K")
 hl.bind(mainMod .. " + J", function() cycle_window("next") end, { description = "cycle next window" })
+hl.bind("ALT + Tab", function() cycle_window("next") end, { description = "cycle next window" })
 hl.bind(mainMod .. " + K", function() cycle_window("prev") end, { description = "cycle previous window" })
 
 -- Toggle the global compositor layout. This preserves the legacy
@@ -117,7 +123,16 @@ end
 hl.bind(mainMod .. " + ALT + L", toggle_layout, { description = "toggle master/dwindle layout" })
 hl.bind(mainMod .. " + SHIFT + I", hl.dsp.layout("removemaster"), { description = "remove master" })
 
--- Preserve the established layout-ratio control utilizing safe shell fallback.
+hl.bind(mainMod .. " + I", function()
+    local layout = hl.get_config("general.layout")
+    if layout == "master" then
+        hl.dispatch(hl.dsp.layout("addmaster"))
+    elseif layout == "dwindle" then
+        hl.dispatch(hl.dsp.window.pseudo({ action = "toggle" }))
+    end
+end, { description = "add master / toggle pseudo" })
+
+-- Preserve the established layout-ratio step through native layout messages.
 hl.bind(mainMod .. " + M", function()
     local layout = hl.get_config("general.layout")
     if layout == "master" then

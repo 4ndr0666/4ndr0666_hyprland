@@ -4,26 +4,40 @@
 ##
 ## ColorPicker ----------------------------------------------
 
-# Using hyprpicker
-color="$(hyprpicker 2>/dev/null || true)"
-safe_color="${color//#/}"
-image="${TMPDIR:-/tmp}/colorpicker_${safe_color:-preview}.png"
-
-main() {
-	if [[ -n "$color" ]]; then
-		# copy color code to clipboard
-		printf '%s' "$color" | tr -d "\n" | wl-copy
-		# generate preview using ImageMagick 7 (magick) with convert fallback
-		if command -v magick >/dev/null 2>&1; then
-			magick -size 48x48 xc:"$color" "$image"
-		elif command -v convert >/dev/null 2>&1; then
-			convert -size 48x48 xc:"$color" "$image"
-		fi
-		# notify about it
-		notify-send -h string:x-canonical-private-synchronous:sys-notify-picker -u low -i "$image" "$color, copied to clipboard."
-		rm -f -- "$image"
+main() (
+	set -o pipefail
+	local color status image preview='color-select' renderer scratch provider
+	for provider in hyprpicker wl-copy timeout; do
+		command -v "$provider" >/dev/null || { printf 'Color picker: missing %s\n' "$provider" >&2; return 127; }
+	done
+	# Only this invocation can write its preview. Never use a color-derived /tmp path.
+	umask 077
+	scratch=$(mktemp -d -- "${TMPDIR:-/tmp}/colorpicker.XXXXXXXX") || return
+	trap 'rm -rf -- "$scratch"' EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	color=$(hyprpicker); status=$?
+	# Hyprpicker uses exit 2 for Escape; genuine failures must remain visible.
+	if ((status == 2)) && [[ -z "$color" ]]; then return 0; fi
+	if ((status != 0)); then return "$status"; fi
+	[[ -n "$color" ]] || return 0
+	[[ "$color" =~ ^#[[:xdigit:]]{6}$ ]] || { printf 'Color picker: invalid color output\n' >&2; return 1; }
+	if printf '%s' "$color" | timeout --kill-after=1 5 wl-copy; then :; else
+		status=$?; printf 'Color picker: clipboard copy failed (%s)\n' "$status" >&2; return "$status"
 	fi
-}
+	image="$scratch/preview.png"
+	# Preview and notification are optional; they cannot undo a successful copy.
+	for renderer in magick convert; do
+		if command -v "$renderer" >/dev/null; then
+			if timeout --kill-after=1 5 "$renderer" -size 48x48 "xc:$color" "$image" && [[ -s "$image" ]]; then preview=$image; fi
+			break
+		fi
+	done
+	if command -v notify-send >/dev/null; then
+		timeout --kill-after=1 5 notify-send -h string:x-canonical-private-synchronous:sys-notify-picker -u low -i "$preview" "$color, copied to clipboard." || printf 'Color picker: notification unavailable; color copied\n' >&2
+	fi
+	return 0
+)
 
 # Run the script
 main

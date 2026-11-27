@@ -33,7 +33,6 @@
 "modules-center": [
 	"idle_inhibitor",
 	"clock",  
-	"custom/light_dark",
 	], 
 
 "modules-right": [
@@ -90,4 +89,4 @@
 	"pulseaudio#microphone",	  
 	"custom/power",
 	],  
-}],
+}]

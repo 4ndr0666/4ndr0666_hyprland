@@ -6,7 +6,6 @@ set -Eeuo pipefail
 HYPR_ROOT="${HOME}/.config/hypr"
 ACTIVE="${HYPR_ROOT}/UserScripts/RainbowBorders.sh"
 DISABLED="${ACTIVE}.bak"
-REFRESH="${HYPR_ROOT}/scripts/Refresh.sh"
 
 fail() {
     printf 'Rainbow Borders toggle: %s\n' "$*" >&2
@@ -14,18 +13,32 @@ fail() {
     return 1
 }
 
+# Mode/file transitions share one lock. Never promote a link, directory or the
+# historical .bak.sh template into an active implementation.
+for state_file in "$ACTIVE" "$DISABLED"; do
+    if [[ -L "$state_file" || ( -e "$state_file" && ! -f "$state_file" ) ]]; then
+        fail "Unsupported state file type: $state_file; preserved."
+        exit 1
+    fi
+done
+command -v flock >/dev/null 2>&1 || { fail 'flock is unavailable; no state changed.'; exit 127; }
+lock_file="$HYPR_ROOT/.rainbow-borders.lock"
+[[ ! -L "$lock_file" && ( ! -e "$lock_file" || -f "$lock_file" ) ]] || { fail 'Unsupported border lock path; preserved.'; exit 1; }
+umask 077
+exec {border_lock_fd}>>"$lock_file"
+flock -n "$border_lock_fd" || { fail 'Another border transition is running; no state changed.'; exit 1; }
+
 refresh_borders() {
-    if [[ -x "$REFRESH" ]]; then
-        "$REFRESH" >/dev/null 2>&1
-    elif [[ -x "$ACTIVE" ]]; then
+    if [[ -x "$ACTIVE" ]]; then
         "$ACTIVE" >/dev/null 2>&1
     else
-        fail "No executable Refresh.sh or RainbowBorders.sh is available."
+        fail "No executable RainbowBorders.sh is available."
     fi
 }
 
 disable_borders() {
     local moved_to_disabled=0
+    local reply
 
     command -v hyprctl >/dev/null 2>&1 || {
         fail "Cannot disable borders because hyprctl is unavailable."
@@ -49,7 +62,7 @@ disable_borders() {
         fail "Neither the active script nor its managed disabled copy exists."
         return 1
     fi
-    if hyprctl reload >/dev/null 2>&1; then
+    if reply=$(hyprctl reload) && [[ "${reply//$'\n'/}" == ok ]]; then
         return 0
     fi
     if ((moved_to_disabled)); then
