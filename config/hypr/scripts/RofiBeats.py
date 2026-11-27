@@ -27,9 +27,28 @@ def label(text):
     return ''.join(c if c.isprintable() else f'\\u{ord(c):04x}' for c in text)
 
 
+def theme_arguments(theme):
+    if theme.is_file():
+        check = subprocess.run(
+            ['rofi', '-no-config', '-dmenu', '-theme', str(theme), '-dump-theme'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            text=True, timeout=5, check=False,
+        )
+        # Rofi can dump the default theme and return zero after a parse failure.
+        if check.returncode == 0 and 'Failed to parse theme:' not in check.stderr:
+            return ['-config', str(theme)]
+        if check.returncode != 0:
+            raise ValueError(f'Rofi theme check exited with status {check.returncode}: {check.stderr.strip()}')
+        detail = check.stderr.strip()
+    else:
+        detail = f'Theme missing: {theme}'
+    print(f'RofiBeats: {detail}\nRofiBeats: opening the default menu.', file=sys.stderr)
+    return ['-no-config']
+
+
 def menu(theme, prompt, rows=None):
     argv = [
-        'rofi', '-i', '-dmenu', '-config', str(theme),
+        'rofi', '-i', '-dmenu', *theme_arguments(theme),
         '-theme-str', f'entry {{ placeholder: "{prompt}"; }}',
     ]
     if rows is not None:

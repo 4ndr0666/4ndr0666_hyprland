@@ -21,6 +21,11 @@ ROFI = '''
 import json, os, sys
 from pathlib import Path
 path = Path(os.environ['TEST_ROFI_ROWS'])
+if '-dump-theme' in sys.argv:
+    theme = Path(sys.argv[sys.argv.index('-theme') + 1])
+    if theme.read_text() == 'malformed':
+        print(f'Failed to parse theme: "{theme}"', file=sys.stderr)
+    sys.exit(int(os.environ.get('TEST_ROFI_PROBE_EXIT', '0')))
 rows = json.loads(path.read_text())
 choice = rows.pop(0)
 path.write_text(json.dumps(rows))
@@ -58,6 +63,10 @@ class RofiBeats(unittest.TestCase):
         self.bin.mkdir()
         self.station = self.home / '.config/rofi/online_music.list'
         self.station.parent.mkdir(parents=True)
+        self.menu_theme = self.station.parent / 'config-rofi-Beats-menu.rasi'
+        self.list_theme = self.station.parent / 'config-rofi-Beats.rasi'
+        for theme in (self.menu_theme, self.list_theme):
+            theme.write_text('entry { placeholder: "Choose Music"; }')
         self.player_log = self.base / 'players.jsonl'
         self.env = {
             **os.environ, 'HOME': str(self.home), 'XDG_RUNTIME_DIR': str(self.runtime),
@@ -115,6 +124,39 @@ class RofiBeats(unittest.TestCase):
         file = self.music / 'one.wav'
         file.touch()
         return file
+
+    def test_valid_menu_keeps_personal_config_and_escape_cancels(self):
+        result = self.run_menu([{'exit': 1}])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, '')
+        args = json.loads((self.base / 'menu-1.log').read_text())['argv']
+        self.assertEqual(args[args.index('-config') + 1], str(self.menu_theme))
+        self.assertFalse(self.player_log.exists())
+
+    def test_malformed_menu_and_missing_submenu_fall_back_and_preserve_inputs(self):
+        self.menu_theme.write_text('malformed')
+        self.list_theme.unlink()
+        self.station.write_text('One|https://example.invalid/one\n')
+        result = self.run_menu([0, {'exit': 1}])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Failed to parse theme:', result.stderr)
+        self.assertIn('Theme missing:', result.stderr)
+        calls = [json.loads(line) for line in (self.base / 'menu-1.log').read_text().splitlines()]
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertIn('-no-config', call['argv'])
+            self.assertNotIn('-config', call['argv'])
+            self.assertIn('-format', call['argv'])
+        self.assertEqual(self.menu_theme.read_text(), 'malformed')
+        self.assertFalse(self.list_theme.exists())
+        self.assertEqual(self.station.read_text(), 'One|https://example.invalid/one\n')
+        self.assertFalse(self.player_log.exists())
+
+    def test_nonparse_probe_failure_is_reported(self):
+        result = self.run_menu([], TEST_ROFI_PROBE_EXIT='2')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Rofi theme check exited with status 2', result.stderr)
+        self.assertFalse((self.base / 'menu-1.log').exists())
 
     def test_stop_and_replacement_only_control_their_own_child_and_session(self):
         self.first_track()
