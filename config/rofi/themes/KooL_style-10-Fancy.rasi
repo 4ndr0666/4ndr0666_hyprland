@@ -43,7 +43,6 @@ window {
     border-color:     darkgray/30%;
     background-color: black/50%;
     border:           2px;
-    padding:          0px;
     border-radius:    10px;
     padding:          0.5em;
     spacing:          0px;
