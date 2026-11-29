@@ -16,7 +16,7 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd(shell_quote(UserScripts .. "/gtkthemes"))
 
     -- Warm-spawn the dropdown terminal hidden in special:scratchpad
-    hl.exec_cmd(scriptsDir .. "/Dropterminal.sh kitty &")
+    hl.exec_cmd(shell_quote(scriptsDir .. "/Dropterminal.sh") .. " --preload kitty")
 
     -- System Applets
     -- Launch NM applets only for an already active NM backend. The Pi keeps

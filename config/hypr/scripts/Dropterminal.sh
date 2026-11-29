@@ -1,396 +1,250 @@
 #!/usr/bin/env bash
-# /* ----  https://github.com/4ndr0666  ---- */  ##
-#
-# Dropdown Terminal
-# Usage: ./Dropdown.sh [-d] <terminal_command>
-# Example: ./Dropdown.sh foot
-#          ./Dropdown.sh -d foot (with debug output)
-#          ./Dropdown.sh "kitty -e zsh"
-#          ./Dropdown.sh "alacritty --working-directory /home/user"
-
+# Hyprland Lua dropdown terminal — session-scoped, serialized, recoverable.
+# Usage: Dropterminal.sh [--preload] [-d] <terminal command> [args...]
+set -Eeuo pipefail
 DEBUG=false
-SPECIAL_WS="special:scratchpad"
-ADDR_FILE="/tmp/dropdown_terminal_addr"
-
-# Dropdown size and position configuration (percentages)
-WIDTH_PERCENT=65  # Width as percentage of screen width
-HEIGHT_PERCENT=65 # Height as percentage of screen height
-Y_PERCENT=10      # Y position as percentage from top (X is auto-centered)
-
-# Animation settings
-ANIMATION_DURATION=100 # milliseconds
-SLIDE_STEPS=5
-SLIDE_DELAY=5 # milliseconds between steps
-
-# Parse arguments
-if [ "$1" = "-d" ]; then
-  DEBUG=true
-  shift
-fi
-
-TERMINAL_CMD="$1"
-
-# Debug echo function
-debug_echo() {
-  if [ "$DEBUG" = true ]; then
-    echo "$@"
-  fi
+PRELOAD=false
+while (( $# )); do
+  case $1 in
+    --preload) PRELOAD=true; shift ;;
+    -h|--help)
+      printf '%s\n' 'Dropterminal.sh kitty                  Show or hide the dropdown' \
+        'Dropterminal.sh --preload kitty        Start hidden, once per session' \
+        'Dropterminal.sh -d kitty -e zsh        Toggle with diagnostics'
+      exit 0
+      ;;
+    -d) DEBUG=true; shift ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+(( $# )) || { printf 'Usage: %s [--preload] [-d] <terminal command> [args...]\n' "$0" >&2; exit 2; }
+if (( $# == 1 )); then CMD=$1; else printf -v CMD '%q ' "$@"; CMD=${CMD% }; fi
+[[ -n $CMD ]] || exit 2
+SPECIAL_WS='special:scratchpad'
+WIDTH_PERCENT=65
+HEIGHT_PERCENT=65
+Y_PERCENT=10
+SLIDE_STEPS=12
+ANIMATION_DURATION=240
+SPAWN_TIMEOUT=8
+log() { [[ $DEBUG == true ]] && printf '[dropdown] %s\n' "$*" >&2 || :; }
+die() { printf '[dropdown] ERROR: %s\n' "$*" >&2; exit 1; }
+for bin in hyprctl jq flock awk grep mktemp; do command -v "$bin" >/dev/null || die "Missing $bin"; done
+SESSION=${HYPRLAND_INSTANCE_SIGNATURE:-}
+[[ $SESSION =~ ^[A-Za-z0-9_-]{1,128}$ ]] || die 'Invalid or missing HYPRLAND_INSTANCE_SIGNATURE'
+BASE=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+[[ -d $BASE && -O $BASE && ! -L $BASE ]] || die "Unsafe runtime base: $BASE"
+DIR="$BASE/dropterminal-$SESSION"
+(umask 077; mkdir -p -- "$DIR") || die 'Cannot create state directory'
+[[ -d $DIR && -O $DIR && ! -L $DIR ]] || die "Unsafe state directory: $DIR"
+OWNER="$DIR/owner"
+LOCK="$DIR/lock"
+[[ ! -L $LOCK && ( ! -e $LOCK || ( -f $LOCK && -O $LOCK ) ) ]] || die 'Unsafe lock path'
+exec 9>>"$LOCK"
+flock -x -w "$((SPAWN_TIMEOUT + 3))" 9 || die 'Lock failed'
+quote() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '"%s"' "$s"; }
+run() {
+  local output
+  if ! output=$(hyprctl dispatch "$1" 2>&1); then log "$output"; return 1; fi
+  if [[ ${output,,} == *'error:'* || ${output,,} == *'invalid dispatcher'* ]]; then log "$output"; return 1; fi
+  log "dispatch $1"
 }
-
-# Quote a shell string as a Lua double-quoted string for hyprctl dispatch.
-lua_quote() {
-  local value="$1"
-  value="${value//\\/\\\\}"
-  value="${value//\"/\\\"}"
-  value="${value//$'\\n'/\\n}"
-  value="${value//$'\\r'/\\r}"
-  value="${value//$'\\t'/\\t}"
-  printf '"%s"' "$value"
+clients() { hyprctl clients -j; }
+client() { clients | jq -ce --arg a "$1" '.[] | select(.address == $a)'; }
+workspace() { jq -r '.workspace.name // empty' <<<"$1"; }
+# Re-query after every transition. Hyprland may expose pinned as bool or integer.
+pinned() { jq -e '(.pinned == true) or (.pinned == 1)' <<<"$1" >/dev/null; }
+floating() { jq -e '(.floating == true) or (.floating == 1)' <<<"$1" >/dev/null; }
+ensure_pin() {
+  local addr=$1 want=$2 info
+  info=$(client "$addr") || return 1
+  if pinned "$info"; then [[ $want == true ]] && return 0; else [[ $want == false ]] && return 0; fi
+  run "hl.dsp.window.pin({ window = $(quote "address:$addr") })" || return 1
+  info=$(client "$addr") || return 1
+  if pinned "$info"; then [[ $want == true ]]; else [[ $want == false ]]; fi
 }
-
-# Validate input
-if [ -z "$TERMINAL_CMD" ]; then
-  echo "Missing terminal command. Usage: $0 [-d] <terminal_command>"
-  echo "Examples:"
-  echo "  $0 foot"
-  echo "  $0 -d foot (with debug output)"
-  echo "  $0 'kitty -e zsh'"
-  echo "  $0 'alacritty --working-directory /home/user'"
-  echo ""
-  echo "Edit the script to modify size and position:"
-  echo "  WIDTH_PERCENT  - Width as percentage of screen (default: 50)"
-  echo "  HEIGHT_PERCENT - Height as percentage of screen (default: 50)"
-  echo "  Y_PERCENT      - Y position from top as percentage (default: 5)"
-  echo "  Note: X position is automatically centered"
-  exit 1
-fi
-
-# Function to get window geometry
-get_window_geometry() {
-  local addr="$1"
-  hyprctl clients -j | jq -r --arg ADDR "$addr" '.[] | select(.address == $ADDR) | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"'
+ensure_float() {
+  local addr=$1 info
+  info=$(client "$addr") || return 1
+  floating "$info" && return 0
+  run "hl.dsp.window.float({ action = \"set\", window = $(quote "address:$addr") })" || return 1
+  info=$(client "$addr") || return 1
+  floating "$info"
 }
-
-# Function to animate window slide down (show)
-animate_slide_down() {
-  local addr="$1"
-  local target_x="$2"
-  local target_y="$3"
-  local width="$4"
-  local height="$5"
-
-  debug_echo "Animating slide down for window $addr to position $target_x,$target_y"
-
-  # Start position (above screen)
-  local start_y=$((target_y - height - 50))
-
-  # Calculate step size
-  local step_y=$(((target_y - start_y) / SLIDE_STEPS))
-
-  # Move window to start position instantly (off-screen)
-  hyprctl dispatch "hl.dsp.window.move({ x = $target_x, y = $start_y, relative = false, window = \"address:$addr\" })" >/dev/null 2>&1
-  sleep 0.05
-
-  # Animate slide down
-  for i in $(seq 1 $SLIDE_STEPS); do
-    local current_y=$((start_y + (step_y * i)))
-    hyprctl dispatch "hl.dsp.window.move({ x = $target_x, y = $current_y, relative = false, window = \"address:$addr\" })" >/dev/null 2>&1
-    sleep 0.03
+move() { run "hl.dsp.window.move({ x = $2, y = $3, relative = false, window = $(quote "address:$1") })"; }
+resize() { run "hl.dsp.window.resize({ x = $2, y = $3, relative = false, window = $(quote "address:$1") })"; }
+move_ws() { run "hl.dsp.window.move({ workspace = $(quote "$2"), follow = false, window = $(quote "address:$1") })"; }
+focus() { run "hl.dsp.focus({ window = $(quote "address:$1") })"; }
+geometry() {
+  local raw
+  raw=$(hyprctl monitors -j | jq -er '[.[] | select(.focused == true)] | if length == 1 then .[0] | [.x,.y,.width,.height,.scale,.name] | @tsv else error("no focused monitor") end') || return 1
+  awk -v wp="$WIDTH_PERCENT" -v hp="$HEIGHT_PERCENT" -v yp="$Y_PERCENT" '
+    BEGIN { FS="\t" }
+    NF==6 && $3>0 && $4>0 && $5>0 {
+      lw=int($3/$5); lh=int($4/$5); w=int(lw*wp/100); h=int(lh*hp/100);
+      if (w<1 || h<1) exit 1;
+      printf "%d %d %d %d %s\n", int($1+(lw-w)/2), int($2+lh*yp/100), w,h,$6;
+      ok=1
+    }
+    END { if (!ok) exit 1 }
+  ' <<<"$raw"
+}
+# Show stages inside the hidden scratchpad before making the window visible.
+# Hide animates out and restores the prior visible position if the move fails.
+slide() {
+  local addr=$1 x=$2 from=$3 to=$4 i y delay
+  delay=$(awk -v n="$SLIDE_STEPS" -v ms="$ANIMATION_DURATION" 'BEGIN {printf "%.3f", ms/(n*1000)}')
+  for ((i=1;i<=SLIDE_STEPS;i++)); do
+    y=$(awk -v a="$from" -v b="$to" -v i="$i" -v n="$SLIDE_STEPS" '
+      BEGIN {t=i/n; e=1-(1-t)^3; printf "%.0f", a+(b-a)*e}')
+    move "$addr" "$x" "$y" || return 1
+    (( i == SLIDE_STEPS )) || sleep "$delay"
   done
-
-# Ensure final position is exact
-  hyprctl dispatch "hl.dsp.window.move({ x = $target_x, y = $target_y, relative = false, window = \"address:$addr\" })" >/dev/null 2>&1
 }
 
-# Function to animate window slide up (hide)
-animate_slide_up() {
-  local addr="$1"
-  local start_x="$2"
-  local start_y="$3"
-  local width="$4"
-  local height="$5"
+# A freshly visible workspace may need one compositor frame before animation.
+settle_frame() { sleep 0.02; }
 
-  debug_echo "Animating slide up for window $addr from position $start_x,$start_y"
+# Match both the client PID and its per-launch marker. A recycled address
+# or a process inherited from a previous launch cannot claim ownership.
+owns_process() {
+  local pid=$1 token=$2
+  [[ $pid =~ ^[1-9][0-9]*$ && -O /proc/$pid/environ ]] &&
+    grep -zFqx -- "HYPR_DROPTERMINAL_TOKEN=$token" "/proc/$pid/environ" 2>/dev/null
+}
 
-  # End position (above screen)
-  local end_y=$((start_y - height - 50))
+read_addr() {
+  local addr pid token extra info
+  [[ -e $OWNER ]] || return 0
+  IFS=' ' read -r addr pid token extra <"$OWNER" || return 1
+  [[ $addr =~ ^0x[0-9a-fA-F]+$ && $token =~ ^[0-9a-f-]{36}$ && -z $extra ]] || return 1
+  info=$(clients | jq -er --arg addr "$addr" '[.[] | select(.address == $addr)] |
+    if length == 0 then "" elif length == 1 then .[0].pid | tostring else error("duplicate address") end') || return 1
+  [[ $info == "$pid" ]] && owns_process "$pid" "$token" && printf '%s' "$addr"
+  return 0
+}
 
-  # Calculate step size
-  local step_y=$(((start_y - end_y) / SLIDE_STEPS))
+find_spawned() {
+  local token=$1 entries addr pid selected=''
+  entries=$(clients | jq -er --arg ws "$SPECIAL_WS" '[.[] | select(.workspace.name == $ws and
+    (.address | type) == "string" and (.pid | type) == "number") |
+    [.address,.pid] | @tsv] | join("\n")') || return 1
+  while IFS=$'\t' read -r addr pid; do
+    [[ $addr =~ ^0x[0-9a-fA-F]+$ ]] && owns_process "$pid" "$token" || continue
+    if [[ -n $selected ]]; then
+      printf '%s\n' 'Multiple owned dropdown clients' >&2
+      return 1
+    fi
+    selected="$addr $pid"
+  done <<<"$entries"
+  printf '%s' "$selected"
+}
 
-  # Animate slide up
-  for i in $(seq 1 $SLIDE_STEPS); do
-    local current_y=$((start_y - (step_y * i)))
-    hyprctl dispatch "hl.dsp.window.move({ x = $start_x, y = $current_y, relative = false, window = \"address:$addr\" })" >/dev/null 2>&1
-    sleep 0.03
+write_addr() {
+  local identity=$1 token=$2 temp
+  temp=$(mktemp "$DIR/owner.XXXXXX") || return 1
+  if ! printf '%s %s\n' "$identity" "$token" >"$temp" || ! mv -fT -- "$temp" "$OWNER"; then
+    rm -f -- "$temp"
+    return 1
+  fi
+}
+# Check workspace after asynchronous Hyprland dispatch; do not assume it moved.
+await_ws() {
+  local addr=$1 target=$2 i info
+  for ((i=0;i<30;i++)); do
+    info=$(client "$addr") || return 1
+    [[ $(workspace "$info") == "$target" ]] && return 0
+    sleep 0.05
   done
-
-  debug_echo "Slide up animation completed"
-}
-
-# Function to get monitor info including scale and name of focused monitor
-get_monitor_info() {
-  local monitor_data=$(hyprctl monitors -j | jq -r '.[] | select(.focused == true) | "\(.x) \(.y) \(.width) \(.height) \(.scale) \(.name)"')
-  if [ -z "$monitor_data" ] || [[ "$monitor_data" =~ ^null ]]; then
-    debug_echo "Error: Could not get focused monitor information"
-    return 1
-  fi
-  echo "$monitor_data"
-}
-
-# Function to calculate dropdown position with proper scaling and centering
-calculate_dropdown_position() {
-  local monitor_info=$(get_monitor_info)
-
-  if [ $? -ne 0 ] || [ -z "$monitor_info" ]; then
-    debug_echo "Error: Failed to get monitor info, using fallback values"
-    echo "100 100 800 600 fallback-monitor"
-    return 1
-  fi
-
-  local mon_x=$(echo $monitor_info | cut -d' ' -f1)
-  local mon_y=$(echo $monitor_info | cut -d' ' -f2)
-  local mon_width=$(echo $monitor_info | cut -d' ' -f3)
-  local mon_height=$(echo $monitor_info | cut -d' ' -f4)
-  local mon_scale=$(echo $monitor_info | cut -d' ' -f5)
-  local mon_name=$(echo $monitor_info | cut -d' ' -f6)
-
-  debug_echo "Monitor info: x=$mon_x, y=$mon_y, width=$mon_width, height=$mon_height, scale=$mon_scale"
-
-  # Validate scale value and provide fallback
-  if [ -z "$mon_scale" ] || [ "$mon_scale" = "null" ] || [ "$mon_scale" = "0" ]; then
-    debug_echo "Invalid scale value, using 1.0 as fallback"
-    mon_scale="1.0"
-  fi
-
-  # Calculate logical dimensions by dividing physical dimensions by scale
-  local logical_width logical_height
-  if command -v bc >/dev/null 2>&1; then
-    # Use bc for precise floating point calculation
-    logical_width=$(echo "scale=0; $mon_width / $mon_scale" | bc | cut -d'.' -f1)
-    logical_height=$(echo "scale=0; $mon_height / $mon_scale" | bc | cut -d'.' -f1)
-  else
-    # Fallback to integer math (multiply by 100 for precision, then divide)
-    local scale_int=$(echo "$mon_scale" | sed 's/\.//' | sed 's/^0*//')
-    if [ -z "$scale_int" ]; then scale_int=100; fi
-
-    logical_width=$(((mon_width * 100) / scale_int))
-    logical_height=$(((mon_height * 100) / scale_int))
-  fi
-
-# Ensure we have valid integer values
-  if ! [[ "$logical_width" =~ ^-?[0-9]+$ ]]; then logical_width=$mon_width; fi
-  if ! [[ "$logical_height" =~ ^-?[0-9]+$ ]]; then logical_height=$mon_height; fi
-
-  debug_echo "Physical resolution: ${mon_width}x${mon_height}"
-  debug_echo "Logical resolution: ${logical_width}x${logical_height} (physical ÷ scale)"
-
-  # Calculate window dimensions based on LOGICAL space percentages
-  local width=$((logical_width * WIDTH_PERCENT / 100))
-  local height=$((logical_height * HEIGHT_PERCENT / 100))
-
-  # Calculate Y position from top based on percentage of LOGICAL height
-  local y_offset=$((logical_height * Y_PERCENT / 100))
-
-  # Calculate centered X position in LOGICAL space
-  local x_offset=$(((logical_width - width) / 2))
-
-  # Apply monitor offset to get final positions in logical coordinates
-  local final_x=$((mon_x + x_offset))
-  local final_y=$((mon_y + y_offset))
-
-  debug_echo "Window size: ${width}x${height} (logical pixels)"
-  debug_echo "Final position: x=$final_x, y=$final_y (logical coordinates)"
-  debug_echo "Hyprland will scale these to physical coordinates automatically"
-
-  echo "$final_x $final_y $width $height $mon_name"
-}
-
-# Get the current workspace
-CURRENT_WS=$(hyprctl activeworkspace -j | jq -r '.id')
-
-# Function to get stored terminal address
-get_terminal_address() {
-  if [ -f "$ADDR_FILE" ] && [ -s "$ADDR_FILE" ]; then
-    cut -d' ' -f1 "$ADDR_FILE"
-  fi
-}
-
-# Function to get stored monitor name
-get_terminal_monitor() {
-  if [ -f "$ADDR_FILE" ] && [ -s "$ADDR_FILE" ]; then
-    cut -d' ' -f2- "$ADDR_FILE"
-  fi
-}
-
-# Function to check if terminal exists
-terminal_exists() {
-  local addr=$(get_terminal_address)
-  if [ -n "$addr" ]; then
-    hyprctl clients -j | jq -e --arg ADDR "$addr" 'any(.[]; .address == $ADDR)' >/dev/null 2>&1
-  else
-    return 1
-  fi
-}
-
-# Function to check if terminal is in special workspace
-terminal_in_special() {
-  local addr=$(get_terminal_address)
-  if [ -n "$addr" ]; then
-    hyprctl clients -j | jq -e --arg ADDR "$addr" 'any(.[]; .address == $ADDR and .workspace.name == "special:scratchpad")' >/dev/null 2>&1
-  else
-    return 1
-  fi
-}
-
-# Function to spawn terminal and capture its address
-spawn_terminal() {
-  debug_echo "Creating new dropdown terminal with command: $TERMINAL_CMD"
-
-  # Calculate dropdown position for later use
-  local pos_info=$(calculate_dropdown_position)
-  if [ $? -ne 0 ]; then
-    debug_echo "Warning: Using fallback positioning"
-  fi
-
-  local target_x=$(echo $pos_info | cut -d' ' -f1)
-  local target_y=$(echo $pos_info | cut -d' ' -f2)
-  local width=$(echo $pos_info | cut -d' ' -f3)
-  local height=$(echo $pos_info | cut -d' ' -f4)
-  local monitor_name=$(echo $pos_info | cut -d' ' -f5)
-
-debug_echo "Target position: ${target_x},${target_y}, size: ${width}x${height}"
-
-  # Get window count before spawning
-  local windows_before=$(hyprctl clients -j)
-  local count_before=$(echo "$windows_before" | jq 'length')
-
-  # Launch terminal directly in special workspace to avoid visible spawn.
-  # Hyprland 0.55+ parses `hyprctl dispatch` as a Lua dispatcher expression.
-  local terminal_lua
-  terminal_lua=$(lua_quote "$TERMINAL_CMD")
-  hyprctl dispatch "hl.dsp.exec_cmd(${terminal_lua}, { float = true, size = { $width, $height }, workspace = \"special:scratchpad silent\" })"
-
-  # Wait for window to appear
-  sleep 0.1
-
-  # Get windows after spawning
-  local windows_after=$(hyprctl clients -j)
-  local count_after=$(echo "$windows_after" | jq 'length')
-
-  local new_addr=""
-
-  if [ "$count_after" -gt "$count_before" ]; then
-    # Find the new window by comparing before/after lists
-    new_addr=$(comm -13 \
-      <(echo "$windows_before" | jq -r '.[].address' | sort) \
-      <(echo "$windows_after" | jq -r '.[].address' | sort) |
-      head -1)
-  fi
-
-  # Fallback: try to find by the most recently mapped window
-  if [ -z "$new_addr" ] || [ "$new_addr" = "null" ]; then
-    new_addr=$(hyprctl clients -j | jq -r 'sort_by(.focusHistoryID) | .[-1] | .address')
-  fi
-
-  if [ -n "$new_addr" ] && [ "$new_addr" != "null" ]; then
-    # Store the address and monitor name
-    echo "$new_addr $monitor_name" >"$ADDR_FILE"
-    debug_echo "Terminal created with address: $new_addr in special workspace on monitor $monitor_name"
-
-    # Small delay to ensure it's properly in special workspace
-    sleep 0.2
-
-    # Now bring it back with the same animation as subsequent shows
-    # Use follow = false to avoid affecting workspace history
-    hyprctl dispatch "hl.dsp.window.move({ workspace = \"$CURRENT_WS\", follow = false, window = \"address:$new_addr\" })"
-    # Explicitly force floating state so it qualifies for pinning
-    hyprctl dispatch "hl.dsp.window.float({ action = \"set\", window = \"address:$new_addr\" })"
-    hyprctl dispatch "hl.dsp.window.pin({ window = \"address:$new_addr\" })"
-    animate_slide_down "$new_addr" "$target_x" "$target_y" "$width" "$height"
-
-    return 0
-  fi
-
-  debug_echo "Failed to get terminal address"
   return 1
 }
-
-# Main logic
-if terminal_exists; then
-  TERMINAL_ADDR=$(get_terminal_address)
-  debug_echo "Found existing terminal: $TERMINAL_ADDR"
-  focused_monitor=$(get_monitor_info | awk '{print $6}')
-  dropdown_monitor=$(get_terminal_monitor)
-  if [ "$focused_monitor" != "$dropdown_monitor" ]; then
-    debug_echo "Monitor focus changed: moving dropdown to $focused_monitor"
-    # Calculate new position for focused monitor
-    pos_info=$(calculate_dropdown_position)
-    target_x=$(echo $pos_info | cut -d' ' -f1)
-    target_y=$(echo $pos_info | cut -d' ' -f2)
-    width=$(echo $pos_info | cut -d' ' -f3)
-    height=$(echo $pos_info | cut -d' ' -f4)
-    monitor_name=$(echo $pos_info | cut -d' ' -f5)
-    # Move and resize window
-    hyprctl dispatch "hl.dsp.window.move({ x = $target_x, y = $target_y, relative = false, window = \"address:$TERMINAL_ADDR\" })"
-    hyprctl dispatch "hl.dsp.window.resize({ x = $width, y = $height, relative = false, window = \"address:$TERMINAL_ADDR\" })"
-    # Update ADDR_FILE
-    echo "$TERMINAL_ADDR $monitor_name" >"$ADDR_FILE"
+show() {
+  local addr=$1 geo x y w h mon ws name start_y info
+  geo=$(geometry) || die 'Cannot calculate focused monitor geometry'
+  read -r x y w h mon <<<"$geo"
+  ws=$(hyprctl activeworkspace -j | jq -er '.id') || die 'Cannot identify active workspace'
+  name=$(hyprctl activeworkspace -j | jq -er '.name') || die 'Cannot identify active workspace name'
+  [[ $ws =~ ^[0-9]+$ && $ws -gt 0 ]] || die "Invalid workspace: $ws"
+  start_y=$((y-h-50))
+  info=$(client "$addr") || die 'Stored terminal vanished'
+  ensure_pin "$addr" false || die 'Cannot unpin before show'
+  ensure_float "$addr" || die 'Cannot float terminal'
+  # Prepare geometry off-screen *before* entering the visible workspace.
+  resize "$addr" "$w" "$h" || die 'Cannot pre-size hidden terminal'
+  move "$addr" "$x" "$start_y" || die 'Cannot stage hidden terminal'
+  move_ws "$addr" "$ws" || die 'Cannot move terminal to current workspace'
+  await_ws "$addr" "$name" || die 'Terminal did not enter active workspace'
+  settle_frame
+  if ! slide "$addr" "$x" "$start_y" "$y"; then
+    move "$addr" "$x" "$y" || :
+    die 'Show animation failed; attempted onscreen recovery'
   fi
-
-  if terminal_in_special; then
-    debug_echo "Bringing terminal from scratchpad with slide down animation"
-
-    # Calculate target position
-    pos_info=$(calculate_dropdown_position)
-    target_x=$(echo $pos_info | cut -d' ' -f1)
-    target_y=$(echo $pos_info | cut -d' ' -f2)
-    width=$(echo $pos_info | cut -d' ' -f3)
-    height=$(echo $pos_info | cut -d' ' -f4)
-
-    # Use follow = false to avoid affecting workspace history
-    hyprctl dispatch "hl.dsp.window.move({ workspace = \"$CURRENT_WS\", follow = false, window = \"address:$TERMINAL_ADDR\" })"
-    # Explicitly force floating state so it qualifies for pinning
-    hyprctl dispatch "hl.dsp.window.float({ action = \"set\", window = \"address:$TERMINAL_ADDR\" })"
-    hyprctl dispatch "hl.dsp.window.pin({ window = \"address:$TERMINAL_ADDR\" })"
-
-    # Set size and animate slide down
-    hyprctl dispatch "hl.dsp.window.resize({ x = $width, y = $height, relative = false, window = \"address:$TERMINAL_ADDR\" })"
-    animate_slide_down "$TERMINAL_ADDR" "$target_x" "$target_y" "$width" "$height"
-
-    hyprctl dispatch "hl.dsp.focus({ window = \"address:$TERMINAL_ADDR\" })"
-  else
-    debug_echo "Hiding terminal to scratchpad with slide up animation"
-
-    # Get current geometry for animation
-    geometry=$(get_window_geometry "$TERMINAL_ADDR")
-    if [ -n "$geometry" ]; then
-      curr_x=$(echo $geometry | cut -d' ' -f1)
-      curr_y=$(echo $geometry | cut -d' ' -f2)
-      curr_width=$(echo $geometry | cut -d' ' -f3)
-      curr_height=$(echo $geometry | cut -d' ' -f4)
-
-      debug_echo "Current geometry: ${curr_x},${curr_y} ${curr_width}x${curr_height}"
-
-      # Animate slide up first
-      animate_slide_up "$TERMINAL_ADDR" "$curr_x" "$curr_y" "$curr_width" "$curr_height"
-
-      # Small delay then move to special workspace and unpin
-      sleep 0.1
-      hyprctl dispatch "hl.dsp.window.pin({ window = \"address:$TERMINAL_ADDR\" })" # Unpin (toggle)
-      hyprctl dispatch "hl.dsp.window.move({ workspace = \"$SPECIAL_WS\", follow = false, window = \"address:$TERMINAL_ADDR\" })"
-    else
-      debug_echo "Could not get window geometry, moving to scratchpad without animation"
-      hyprctl dispatch "hl.dsp.window.pin({ window = \"address:$TERMINAL_ADDR\" })"
-      hyprctl dispatch "hl.dsp.window.move({ workspace = \"$SPECIAL_WS\", follow = false, window = \"address:$TERMINAL_ADDR\" })"
-    fi
+  ensure_pin "$addr" true || die 'Cannot pin terminal'
+  # Only correct geometry if the compositor actually changed it.
+  info=$(client "$addr") || die 'Terminal vanished after pinning'
+  if ! jq -e --argjson w "$w" --argjson h "$h" '.size == [$w,$h]' <<<"$info" >/dev/null; then
+    resize "$addr" "$w" "$h" || die 'Cannot restore terminal size after pinning'
   fi
+  focus "$addr" || die 'Cannot focus terminal'
+  log "shown $addr ${w}x${h} on $mon"
+}
+hide() {
+  local addr=$1 info ws geo x y w h mon sx sy sw sh end_y
+  info=$(client "$addr") || die 'Terminal vanished before hide'
+  ws=$(workspace "$info")
+  [[ $ws != "$SPECIAL_WS" ]] || return 0
+  geo=$(geometry) || die 'Cannot calculate hide geometry'
+  read -r x y w h mon <<<"$geo"
+  # Use the window's current geometry to avoid an initial position jump.
+  read -r sx sy sw sh < <(jq -r '[.at[0],.at[1],.size[0],.size[1]] | @tsv' <<<"$info")
+  [[ $sx =~ ^-?[0-9]+$ && $sy =~ ^-?[0-9]+$ && $sh =~ ^[0-9]+$ ]] || die 'Invalid window geometry'
+  end_y=$((sy-sh-50))
+  ensure_pin "$addr" false || die 'Cannot unpin terminal'
+  # Slide out while visible, then hide; no invisible repositioning flash.
+  if ! slide "$addr" "$sx" "$sy" "$end_y"; then
+    move "$addr" "$sx" "$sy" || :
+    ensure_pin "$addr" true || :
+    die 'Hide animation failed; restored visible position'
+  fi
+  if ! move_ws "$addr" "$SPECIAL_WS" || ! await_ws "$addr" "$SPECIAL_WS"; then
+    move "$addr" "$sx" "$sy" || :
+    ensure_pin "$addr" true || :
+    die 'Hide transition failed; attempted onscreen recovery'
+  fi
+  log "hidden $addr in $SPECIAL_WS"
+}
+
+spawn() {
+  local identity='' token geo x y w h mon i
+  geo=$(geometry) || die 'Cannot calculate spawn geometry'
+  read -r x y w h mon <<<"$geo"
+  read -r token </proc/sys/kernel/random/uuid || die 'Cannot generate terminal identity'
+  [[ $token =~ ^[0-9a-f-]{36}$ ]] || die 'Invalid launch marker'
+  local command="export HYPR_DROPTERMINAL_TOKEN=$token; $CMD"
+  run "hl.dsp.exec_cmd($(quote "$command"), { float = true, size = { $w, $h }, workspace = $(quote "$SPECIAL_WS silent") })" || die 'Spawn dispatcher failed'
+  for ((i=0;i<SPAWN_TIMEOUT*20;i++)); do
+    sleep 0.05
+    identity=$(find_spawned "$token") || die 'Cannot establish terminal ownership'
+    [[ -n $identity ]] || continue
+    write_addr "$identity" "$token" || die 'Cannot save terminal ownership'
+    printf '%s' "${identity%% *}"
+    return 0
+  done
+  die 'Timed out waiting for owned scratchpad terminal'
+}
+
+[[ ! -L $OWNER && ( ! -e $OWNER || ( -f $OWNER && -O $OWNER ) ) ]] || die 'Unsafe owner path'
+addr=$(read_addr) || die 'Cannot read terminal ownership'
+if [[ -z $addr ]]; then
+  addr=$(spawn) || exit 1
+fi
+if [[ $PRELOAD == true ]]; then
+  exit 0
+fi
+info=$(client "$addr") || die 'Owned terminal vanished'
+if [[ $(workspace "$info") == "$SPECIAL_WS" ]]; then
+  show "$addr"
 else
-  debug_echo "No existing terminal found, creating new one"
-  if spawn_terminal; then
-    TERMINAL_ADDR=$(get_terminal_address)
-    if [ -n "$TERMINAL_ADDR" ]; then
-      hyprctl dispatch "hl.dsp.focus({ window = \"address:$TERMINAL_ADDR\" })"
-    fi
-  fi
+  hide "$addr"
 fi
