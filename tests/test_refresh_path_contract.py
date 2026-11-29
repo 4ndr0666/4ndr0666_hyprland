@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import signal
 import socket
 import subprocess
@@ -56,13 +57,15 @@ class RefreshPaths(unittest.TestCase):
    try:os.killpg(process.pid,signal.SIGTERM)
    except ProcessLookupError:pass
  def test_all_modes_have_real_lua_table_and_reject_zero_exit_errors(self):
+  lua = shutil.which('lua5.4') or shutil.which('lua') or shutil.which('texlua')
+  self.assertIsNotNone(lua, 'Real Lua interpreter required')
   source=(ROOT/'config/hypr/UserScripts/RainbowBorders.sh').read_bytes()
   self.put('wallust/wallust-hyprland.conf',b'$color0 = rgb(123456)\n$color1 = rgb(abcdef)\n')
   for mode,count,angle in [('wallust_random',2,45),('rainbow',4,45),('gradient_flow',3,90)]:
    self.put('UserScripts/RainbowBorders.sh',source.replace(b'EFFECT_TYPE="wallust_random"',b'EFFECT_TYPE="'+mode.encode()+b'"'))
    result=self.run_script('UserScripts/RainbowBorders.sh');self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(len(self.calls()),1);self.assertEqual(self.calls()[0][1],'eval')
    code='hl={config=function(c)local g=c.general["col.active_border"];assert(type(g)=="table");assert(#g.colors=='+str(count)+');assert(g.angle=='+str(angle)+');for _,v in ipairs(g.colors)do assert(v:match("^rgba%(%x%x%x%x%x%x%x%x%)$"))end end}\n'+self.lua.read_text()
-   p=self.base/'check.lua';p.write_text(code);r=subprocess.run(['texlua',str(p)],capture_output=True,text=True,timeout=5);self.assertEqual(r.returncode,0,r.stderr)
+   p=self.base/'check.lua';p.write_text(code);r=subprocess.run([lua,str(p)],capture_output=True,text=True,timeout=5);self.assertEqual(r.returncode,0,r.stderr)
   result=self.run_script('UserScripts/RainbowBorders.sh',IPC_REPLY='error: rejected');self.assertNotEqual(result.returncode,0)
  def test_finite_effect_exits_and_refresh_teardown_errors_propagate(self):
   self.put('UserScripts/RainbowBorders.sh',STUB.encode())

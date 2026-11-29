@@ -1,6 +1,7 @@
 """Execute captured/repaired callbacks in real Lua with a strict inert API adapter."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,12 +40,14 @@ if type(selected)=='function' then selected() else hl.dispatch(selected) end
 
 class Routes(unittest.TestCase):
     def setUp(self):
+        self.lua = shutil.which('lua5.4') or shutil.which('lua') or shutil.which('texlua')
+        self.assertIsNotNone(self.lua, 'Real Lua interpreter required')
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.harness=self.root/'trace.lua';self.harness.write_text(HARNESS)
         self.before=(ROOT/builder.FIX/'UserKeybinds.lua').read_bytes();self.after=builder.translate(self.before)
         self.candidate=self.root/'UserKeybinds.lua';self.candidate.write_bytes(self.after)
     def call(self,path,layout,key,*args):
-        return subprocess.run(['texlua',str(self.harness),str(path),layout,key,*args],capture_output=True,text=True,timeout=5,env={**os.environ,'HOME':str(self.root)})
+        return subprocess.run([self.lua,str(self.harness),str(path),layout,key,*args],capture_output=True,text=True,timeout=5,env={**os.environ,'HOME':str(self.root)})
     def test_both_directions_master_and_dwindle_use_the_exact_provider_fields(self):
         for path in [self.candidate,ROOT/'config/hypr/UserConfigs/UserKeybinds.lua']:
             for layout,key,want in [('master','SUPER + J','layout\tcyclenext'),('master','SUPER + K','layout\tcycleprev'),('dwindle','SUPER + J','cycle\ttrue'),('dwindle','SUPER + K','cycle\tfalse')]:

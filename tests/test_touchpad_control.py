@@ -55,13 +55,15 @@ if os.environ.get('TRANSPORT_FAIL'):print('transport failed');sys.exit(7)
 if os.environ.get('STALL'):time.sleep(20)
 if os.environ.get('BAD_ACK'):print('error: rejected with exit0');sys.exit(0)
 (h/'eval.lua').write_text(a[3])
-p=subprocess.run(['texlua',str(h/'harness.lua'),str(h/'Laptops.lua'),str(h/'eval.lua')],capture_output=True,text=True,timeout=3)
+p=subprocess.run([os.environ['FIXTURE_LUA'],str(h/'harness.lua'),str(h/'Laptops.lua'),str(h/'eval.lua')],capture_output=True,text=True,timeout=3)
 print(p.stdout,end='');print(p.stderr,file=sys.stderr,end='');sys.exit(p.returncode)
 '''
 
 
 class Touchpad(unittest.TestCase):
     def setUp(self):
+        self.lua = shutil.which('lua5.4') or shutil.which('lua') or shutil.which('texlua')
+        self.assertIsNotNone(self.lua, 'Real Lua interpreter required')
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.bin=self.root/'bin';self.bin.mkdir()
         (self.root/'harness.lua').write_text(HARNESS)
@@ -70,14 +72,14 @@ class Touchpad(unittest.TestCase):
         (self.root/'Laptops.lua').write_text(profile)
         target=self.root/'.config/hypr/UserConfigs/Laptops.lua';target.parent.mkdir(parents=True);target.write_text(profile)
         target=self.root/'.config/hypr/configs/TouchpadControl.lua';target.parent.mkdir(parents=True);target.write_bytes(MODULE.read_bytes())
-        self.calls=self.root/'requests';self.env={**os.environ,'HOME':str(self.root),'FIXTURE_ROOT':str(self.root),'FIXTURE_CALLS':str(self.calls),'FIXTURE_NAME':'fixture-pad','CONFIGURED_DEVICE':'fixture-pad','HYPRLAND_INSTANCE_SIGNATURE':'fixture_123_4','PATH':str(self.bin)+':/usr/bin:/bin','TOUCHPAD_DEVICE':'','TOUCHPAD_KEYWORD':''}
+        self.calls=self.root/'requests';self.env={**os.environ,'HOME':str(self.root),'FIXTURE_ROOT':str(self.root),'FIXTURE_LUA':self.lua,'FIXTURE_CALLS':str(self.calls),'FIXTURE_NAME':'fixture-pad','CONFIGURED_DEVICE':'fixture-pad','HYPRLAND_INSTANCE_SIGNATURE':'fixture_123_4','PATH':str(self.bin)+':/usr/bin:/bin','TOUCHPAD_DEVICE':'','TOUCHPAD_KEYWORD':''}
         p=self.bin/'hyprctl';p.write_text(PROVIDER);p.chmod(0o755)
         p=self.bin/'notify-send';p.write_text('#!/bin/sh\nexit 9\n');p.chmod(0o755)
     def invoke(self,*args,**env):
         return subprocess.run([BASH,str(SCRIPT),*args],env={**self.env,**env},capture_output=True,text=True,timeout=9)
     def scenario(self,code,**env):
         p=self.root/'scenario.lua';p.write_text(code)
-        return subprocess.run(['texlua',str(self.root/'harness.lua'),str(self.root/'Laptops.lua'),str(p),'scenario'],env={**self.env,**env},capture_output=True,text=True,timeout=5)
+        return subprocess.run([self.lua,str(self.root/'harness.lua'),str(self.root/'Laptops.lua'),str(p),'scenario'],env={**self.env,**env},capture_output=True,text=True,timeout=5)
     def requested(self):return self.calls.read_text().splitlines() if self.calls.exists() else []
     def test_shared_controller_toggle_enable_disable_and_no_file_marker(self):
         p=self.scenario('local c=_G.__4ndr0666_touchpad_control_v1; assert(c("toggle")==false); assert(c("toggle")==true); assert(c("disable")==false); assert(c("disable")==false); assert(c("enable")==true)')
