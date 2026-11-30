@@ -1,9 +1,7 @@
 """Private installed-renderer capability check for the contrast updater."""
 
 import re
-import struct
 import tomllib
-import zlib
 
 
 def contrast_luminance(color):
@@ -27,17 +25,12 @@ def check_rendered_rofi(text):
             raise ValueError('Wallust probe rendered insufficient contrast for ' + role)
 
 
-def contrast_fixture_png():
-    def chunk(kind, data):
-        return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
-
-    colors = ('171824', 'faeee0', 'bf3333', 'f07d35', 'ffe24b', '9bc821', '248449', '35a34e',
-              '14bdb2', '1d69b4', '2c36db', '7c45b1', 'd849ac', 'f6a3b6', '63503e', 'a49ba2')
-    rows = [b'\0' + b''.join(bytes.fromhex(color) * 32 for color in colors[start:start + 4])
-            for start in range(0, len(colors), 4)]
-    data = b''.join(row * 32 for row in rows)
-    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', 128, 128, 8, 2, 0, 0, 0))
-            + chunk(b'IDAT', zlib.compress(data)) + chunk(b'IEND', b''))
+def contrast_fixture_palette():
+    return {
+        'special': {'background': '#282828', 'foreground': '#282828', 'cursor': '#ffffff'},
+        'colors': {f'color{index}': '#808080' if index == 13 else '#282828'
+                   for index in range(16)},
+    }
 
 
 def prepare_wallust_contrast(data, home):
@@ -74,12 +67,12 @@ def prepare_wallust_contrast(data, home):
             palette = [f'{key} = {json.dumps(settings[key])}' for key in ('backend', 'palette', 'style', 'threshold') if key in settings]
             config.write_text('\n'.join(palette) + '\ncheck_contrast = true\n[templates]\n'
                               'probe.template = "rofi.rasi"\n' + 'probe.target = ' + json.dumps(str(target)) + '\n')
-            image = root/'sample.png'
-            image.write_bytes(contrast_fixture_png())
+            palette_fixture = root/'fixture.json'
+            palette_fixture.write_text(json.dumps(contrast_fixture_palette()))
             env = {**os.environ, 'HOME': str(root), 'XDG_CONFIG_HOME': str(root/'config'),
                    'XDG_CACHE_HOME': str(root/'cache'), 'XDG_DATA_HOME': str(root/'data'),
                    'XDG_STATE_HOME': str(root/'state')}
-            result = subprocess.run([executable, 'run', '-s', str(image)], env=env,
+            result = subprocess.run([executable, 'cs', '-q', '-s', '--format', 'pywal', str(palette_fixture)], env=env,
                                     capture_output=True, text=True, timeout=30)
             if result.returncode or not target.is_file():
                 raise ValueError('Private Wallust render failed: ' + result.stderr.strip())
