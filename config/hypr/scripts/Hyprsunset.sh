@@ -1,125 +1,134 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Hyprsunset toggle + Waybar status helper
-# Phase 1: manual toggle only (no scheduling)
-# Icons:
-# - Off: bright sun
-# - On: sunset icon if available, otherwise a blue sun
-#
-# Customize via env vars:
-#   HYPRSUNSET_TEMP   default 4500 (K)
-#   HYPRSUNSET_ICON_MODE  sunset|blue  (default: sunset)
-
+# Hyprsunset 0.4+ manual toggle and Waybar JSON status.
+TARGET_TEMP=${HYPRSUNSET_TEMP:-4500}
+ICON_MODE=${HYPRSUNSET_ICON_MODE:-sunset}
 STATE_FILE="$HOME/.cache/.hyprsunset_state"
-TARGET_TEMP="${HYPRSUNSET_TEMP:-4500}"
-ICON_MODE="${HYPRSUNSET_ICON_MODE:-sunset}"
+SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-}
+SESSION_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID}/hypr/$SIGNATURE"
+PROVIDER_SOCKET="$SESSION_DIR/.hyprsunset.sock"
 
-ensure_state() {
-  [[ -f "$STATE_FILE" ]] || echo "off" > "$STATE_FILE"
+fail() {
+  printf 'Hyprsunset: %s\n' "$*" >&2
+  exit 1
 }
 
-# Render icons using pango markup to allow colorization
-icon_off() {
-  # universally available sun symbol
-  printf "☀"
+in_session() {
+  [[ "$SIGNATURE" =~ ^[[:alnum:]_-]+$ && -n ${WAYLAND_DISPLAY:-} &&
+    -S "$SESSION_DIR/.socket.sock" ]]
 }
 
-icon_on() {
-  case "$ICON_MODE" in
-    sunset)
-      # sunset emoji (falls back to tofu if no emoji font)
-      printf "🌇"
-      ;;
-    blue)
-      # no color in text; rely on CSS .on to style if desired
-      printf "☀"
-      ;;
-    *)
-      printf "☀"
-      ;;
-  esac
+valid_temperature() {
+  [[ "$1" =~ ^[1-9][0-9]{3,4}$ ]] && (( $1 <= 20000 ))
 }
 
-cmd_toggle() {
-  ensure_state
-  state="$(cat "$STATE_FILE" || echo off)"
+ipc() {
+  timeout 2s hyprctl hyprsunset "$@"
+}
 
-  # Always stop any running hyprsunset first to avoid CTM manager conflicts
-  if pgrep -x hyprsunset >/dev/null 2>&1; then
-    pkill -x hyprsunset || {
-      rc=$?
-      if ((rc != 1)); then
-        printf '%s\n' "[ERROR] Failed to stop hyprsunset (exit $rc)." >&2
-        return "$rc"
+read_identity() {
+  local reply
+  reply=$(ipc identity get) || return 1
+  [[ "$reply" == true || "$reply" == false ]] || return 1
+  printf '%s\n' "$reply"
+}
+
+status() {
+  local identity temperature icon=☀ class=off tip='Night light off' size=16
+  if ! in_session; then
+    class=unavailable tip='Night light unavailable outside Hyprland'
+  elif [[ -S "$PROVIDER_SOCKET" ]]; then
+    if ! identity=$(read_identity 2>/dev/null); then
+      class=unavailable tip='Night light provider did not answer'
+    elif [[ "$identity" == false ]]; then
+      if temperature=$(ipc temperature 2>/dev/null) && valid_temperature "$temperature"; then
+        class=on tip="Night light on @ ${temperature}K" size=18
+        [[ "$ICON_MODE" != sunset ]] || icon=🌇
+      else
+        class=unavailable tip='Night light provider did not report a temperature'
       fi
-    }
-    # give it a moment to release the CTM manager
-    sleep 0.2
-  fi
-
-if [[ "$state" == "on" ]]; then
-    # Turning OFF: set identity and exit
-    if command -v hyprsunset >/dev/null 2>&1; then
-      nohup hyprsunset -i >/dev/null 2>&1 &
-      # if hyprsunset persists, stop it shortly after applying identity
-      sleep 0.3 && {
-        pkill -x hyprsunset || {
-          rc=$?
-          if ((rc != 1)); then
-            printf '%s\n' "[ERROR] Failed to stop hyprsunset after identity reset (exit $rc)." >&2
-            return "$rc"
-          fi
-        }
-      }
     fi
-    echo off > "$STATE_FILE"
-    notify-send -u low "Hyprsunset: Disabled" || true
-  else
-    # Turning ON: start hyprsunset at target temp in background
-    if command -v hyprsunset >/dev/null 2>&1; then
-      nohup hyprsunset -t "$TARGET_TEMP" >/dev/null 2>&1 &
-    fi
-    echo on > "$STATE_FILE"
-    notify-send -u low "Hyprsunset: Enabled" "${TARGET_TEMP}K" || true
   fi
+  printf '{"text":"<span size=\x27%spt\x27>%s</span>","class":"%s","tooltip":"%s"}\n' "$size" "$icon" "$class" "$tip"
 }
 
-cmd_status() {
-  ensure_state
-  # Prefer live process detection; fall back to state file
-  if pgrep -x hyprsunset >/dev/null 2>&1; then
-    onoff="on"
+start_provider() {
+  local provider_pid attempt rc
+  command -v hyprsunset >/dev/null || fail 'hyprsunset is missing'
+  if pgrep -u "$UID" -x hyprsunset >/dev/null; then
+    fail 'a provider is already running without IPC for this session'
   else
-    onoff="$(cat "$STATE_FILE" || echo off)"
+    rc=$?
+    [[ $rc == 1 ]] || fail 'could not check for an existing provider'
   fi
 
-  if [[ "$onoff" == "on" ]]; then
-    txt="<span size='18pt'>$(icon_on)</span>"
-    cls="on"
-    tip="Night light on @ ${TARGET_TEMP}K"
-  else
-    txt="<span size='16pt'>$(icon_off)</span>"
-    cls="off"
-    tip="Night light off"
-  fi
-  printf '{"text":"%s","class":"%s","tooltip":"%s"}\n' "$txt" "$cls" "$tip"
+  # Manual mode starts neutral and leaves the optional schedule file unused.
+  nohup hyprsunset --config /dev/null --identity </dev/null >/dev/null 2>&1 9>&- &
+  provider_pid=$!
+  for ((attempt = 0; attempt < 30; attempt++)); do
+    [[ ! -S "$PROVIDER_SOCKET" ]] || return 0
+    kill -0 "$provider_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  fail 'provider did not open its current-session socket'
 }
 
-cmd_init() {
-  ensure_state
-  state="$(cat "$STATE_FILE" || echo off)"
+save_preference() (
+  local pending
+  umask 077
+  mkdir -p -- "${STATE_FILE%/*}" || exit 1
+  pending=$(mktemp -- "$STATE_FILE.XXXXXX") || exit 1
+  trap 'rm -f -- "$pending"' EXIT
+  printf '%s\n' "$1" > "$pending" || exit 1
+  mv -fT -- "$pending" "$STATE_FILE"
+)
 
-  if [[ "$state" == "on" ]]; then
-    if command -v hyprsunset >/dev/null 2>&1; then
-      nohup hyprsunset -t "$TARGET_TEMP" >/dev/null 2>&1 &
+wants_restore() {
+  [[ -f "$STATE_FILE" && $(<"$STATE_FILE") == on ]]
+}
+
+change() {
+  local action=$1 identity reply temperature next
+  if [[ "$action" == init ]] && ! wants_restore; then
+    return 0
+  fi
+  in_session || fail 'run this from the current Hyprland session'
+  command -v hyprctl >/dev/null || fail 'hyprctl is missing'
+  exec 9>"$SESSION_DIR/.hyprsunset-toggle.lock"
+  flock -w 4 9 || fail 'another night light change is still running'
+
+  if [[ "$action" == init ]] && ! wants_restore; then
+    return 0
+  fi
+  if [[ ! -S "$PROVIDER_SOCKET" ]]; then
+    valid_temperature "$TARGET_TEMP" || fail 'temperature must be an integer from 1000 to 20000 K'
+    start_provider
+  fi
+  identity=$(read_identity) || fail 'could not read provider identity'
+  if [[ "$action" == toggle && "$identity" == false ]]; then
+    reply=$(ipc identity) && [[ "$reply" == ok && $(read_identity) == true ]] ||
+      fail 'identity reset could not be verified'
+    next=off
+  else
+    valid_temperature "$TARGET_TEMP" || fail 'temperature must be an integer from 1000 to 20000 K'
+    reply=$(ipc temperature "$TARGET_TEMP") && [[ "$reply" == ok && $(read_identity) == false ]] &&
+      temperature=$(ipc temperature) && [[ "$temperature" == "$TARGET_TEMP" ]] ||
+      fail 'temperature change could not be verified'
+    next=on
+  fi
+  save_preference "$next" || fail 'live change verified, but the login preference could not be saved'
+  if [[ "$action" == toggle ]] && command -v notify-send >/dev/null; then
+    if [[ "$next" == on ]]; then
+      timeout 2s notify-send -u low 'Hyprsunset: Enabled' "${TARGET_TEMP}K" || true
+    else
+      timeout 2s notify-send -u low 'Hyprsunset: Disabled' || true
     fi
   fi
 }
 
 case "${1:-}" in
-  toggle) cmd_toggle ;;
-  status) cmd_status ;;
-  init) cmd_init ;;
-  *) echo "usage: $0 [toggle|status|init]" >&2; exit 2 ;;
- esac
+  status) status ;;
+  toggle|init) change "$1" ;;
+  *) printf 'Usage: %s [toggle|status|init]\n' "$0" >&2; exit 2 ;;
+esac

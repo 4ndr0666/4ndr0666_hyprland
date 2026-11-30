@@ -50,6 +50,7 @@ TESTS=(
   tests/unit/test-personal-path-helpers.sh
   tests/unit/test-personal-path-update.sh
   tests/unit/test-current-desktop-routes.sh
+  tests/unit/test-hyprsunset.sh
   tests/unit/test-desktop-menu-paths.sh
   tests/unit/test-screenshot-cli.sh
   tests/unit/test-refresh-path-contract.sh
