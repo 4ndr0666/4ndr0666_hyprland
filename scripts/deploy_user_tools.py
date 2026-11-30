@@ -19,6 +19,8 @@ TOOLS = {'4ndr0pac': ('4ndr0pac', '4ndr0pac'),
          'wl-media': ('wl-media', 'wl-media'),
          'wofi_media.sh': ('wl-media', 'wl-media'),
          'dmenumedia': ('wl-media', 'wl-media'),
+         'playallmpv': ('wl-media', 'playallmpv'),
+         'pauseallmpv': ('wl-media', 'pauseallmpv'),
          'mounter': ('bashmount', 'launch.py'),
          'unmounter': ('bashmount', 'launch.py'),
          'transadd': ('transmission', 'transadd'),
@@ -48,6 +50,7 @@ def deploy(home):
     frontend = root / '4ndr0pac' / '4ndr0pac'
     python_files = [frontend, root / '4ndr0pac' / 'rollback_plan.py', root / '4ndr0pac' / 'repository_setup.py', root / 'wl-media' / 'media_ipc.py', root / 'bashmount' / 'launch.py']
     shell_files = [root / '4ndr0pac' / '4ndr0pac.sh', root / 'wl-media' / 'wl-media', root / 'bashmount' / 'bashmount']
+    shell_files += [root / 'wl-media' / name for name in ('playallmpv', 'pauseallmpv')]
     python_files.append(root / 'dispatch' / 'open.py')
     shell_files += [root / 'dispatch' / name for name in ('linkhandler', 'wl-handler', 'dmenuhandler', 'setbg')]
     python_files += [root / 'transmission' / name for name in ('manager.py', 'stig_compat.py')]

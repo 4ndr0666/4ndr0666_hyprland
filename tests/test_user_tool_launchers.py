@@ -186,6 +186,35 @@ class MediaIPCTests(unittest.TestCase):
         self.server('invalid parameter')
         with mock.patch.object(media,'discover',return_value={str(self.path):{os.getpid()}}),mock.patch.object(media,'is_mpv',return_value=True):
             with self.assertRaisesRegex(ValueError,'rejected'):media.queue(str(self.path),'movie.mp4')
+    def test_all_player_controls_verify_state_and_do_not_retry_attempted_peers(self):
+        candidates = {'/run/user/mpv one.sock': {11}, '/tmp/mpv alias.sock': {11},
+                      '/tmp/mpv other.sock': {12}}
+        commands = []
+        def request(_, command, request_id):
+            commands.append((command, request_id))
+            if request_id == 2:
+                return len(commands) == 2
+
+        with mock.patch.object(media, 'discover', return_value=candidates), \
+             mock.patch.object(media, 'verified_peer', side_effect=lambda _, path, owners: next(iter(owners))) as peer, \
+             mock.patch.object(media, 'request', side_effect=request):
+            confirmed, failed = media.set_all_paused(True)
+        self.assertEqual(confirmed, {11})
+        self.assertEqual(list(failed), ['/tmp/mpv other.sock'])
+        self.assertEqual(peer.call_count, 2)
+        self.assertEqual(commands, [(['set_property', 'pause', True], 1), (['get_property', 'pause'], 2)] * 2)
+
+    def test_all_player_partial_failure_is_nonzero_and_never_retries_after_send(self):
+        candidates = {'/tmp/first': {11}, '/tmp/second': {11}}
+        with mock.patch.object(media, 'discover', return_value=candidates), \
+             mock.patch.object(media, 'verified_peer', return_value=11) as peer, \
+             mock.patch.object(media, 'request', side_effect=TimeoutError('deadline')) as request:
+            confirmed, failures = media.set_all_paused(False)
+        self.assertFalse(confirmed)
+        self.assertEqual(failures, {'/tmp/first': 'deadline'})
+        peer.assert_called_once()
+        request.assert_called_once()
+
     def test_discovery_preserves_full_paths_and_filters_other_processes(self):
         self.listener=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);self.listener.bind(str(self.path));self.addCleanup(self.listener.close)
         proc=self.base/'proc';(proc/'123/fd').mkdir(parents=True);(proc/'net').mkdir()
