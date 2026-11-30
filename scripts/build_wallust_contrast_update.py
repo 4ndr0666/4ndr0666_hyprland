@@ -19,14 +19,14 @@ ARCHIVE_PINS = {
 }
 
 
-def reviewed_personal_config(raw):
+def reviewed_personal_config(raw, major):
     if sha(raw) != ARCHIVE_PINS[CONFIG]:
         raise ValueError('Unexpected personal Wallust configuration')
-    # 3.5 names the same dark salience family explicitly.
-    result = raw.replace(b'palette = "salience"', b'palette = "saliencedark"')
+    palette = 'saliencedark' if major == '3' else 'salience'
+    result = raw.replace(b'palette = "salience"', f'palette = "{palette}"'.encode())
     result = result.replace(b'[templates]', b'check_contrast = true\n\n[templates]')
     before, after = (tomllib.loads(value.decode()) for value in (raw, result))
-    before.update(palette='saliencedark', check_contrast=True)
+    before.update(palette=palette, check_contrast=True)
     if before != after:
         raise ValueError('Personal Wallust settings changed outside the reviewed migration')
     return result
@@ -40,17 +40,24 @@ def build(ref, output, personal_archive=None):
         payload = blob(ref, 'config/' + path)
         encoded = base64.b64encode(payload).decode()
         files['.config/' + path] = dict.fromkeys((sha(prior), sha(payload)), encoded)
+    canonical = blob(ref, 'config/' + CONFIG)
+    original = blob(BASE, 'config/' + CONFIG)
+    canonical_v4 = canonical.replace(b'palette = "saliencedark"', b'palette = "salience"\nstyle = "dark"')
+    config_families = [(original, canonical, canonical_v4)]
     if personal_archive is not None:
         with ZipFile(personal_archive) as archive:
             originals = {path: archive.read(path) for path in ARCHIVE_PINS}
         if any(sha(raw) != ARCHIVE_PINS[path] for path, raw in originals.items()):
             raise ValueError('Wallust archive differs from the reviewed files')
-        config = reviewed_personal_config(originals[CONFIG])
-        files['.config/' + CONFIG].update(
-            dict.fromkeys((ARCHIVE_PINS[CONFIG], sha(config)), base64.b64encode(config).decode())
-        )
+        config_families.append((originals[CONFIG], reviewed_personal_config(originals[CONFIG], '3'),
+                                reviewed_personal_config(originals[CONFIG], '4')))
         variants = files['.config/' + TEMPLATE]
         variants[ARCHIVE_PINS[TEMPLATE]] = variants[sha(blob(ref, 'config/' + TEMPLATE))]
+
+    renderer_variants = {'3': {}, '4': {}}
+    for family in config_families:
+        for major, payload in zip(renderer_variants, family[1:], strict=True):
+            renderer_variants[major].update(dict.fromkeys(map(sha, family), base64.b64encode(payload).decode()))
 
     metadata = dict(
         candidate=ref, hosts=['theworkpc'], files=files,
@@ -69,7 +76,11 @@ def build(ref, output, personal_archive=None):
         description='Improve Wallust palette and Rofi text contrast.',
         scope='Update only the reviewed Wallust TOML and Rofi template. No wallpaper generation, reload or package change during installation.',
     )
-    return render(ref, output, metadata, config)
+    encoded = base64.b64encode(json.dumps(renderer_variants, sort_keys=True).encode())
+    probe = blob(ref, 'scripts/wallust_contrast_preflight.py')
+    extra = probe + b'\nRENDERER_VARIANTS=json.loads(base64.b64decode("' + encoded + b'"))\n'
+    return render(ref, output, metadata, config, extra=extra,
+                  main='file_repair_main(dict(DATA, renderer_variants=RENDERER_VARIANTS), prepare_wallust_contrast)')
 
 
 if __name__ == '__main__':
