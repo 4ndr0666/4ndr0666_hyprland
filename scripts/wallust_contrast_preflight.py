@@ -31,9 +31,12 @@ def contrast_fixture_png():
     def chunk(kind, data):
         return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
 
-    gray = b''.join(bytes([color]) * 48 for color in (32, 64, 96, 128, 160, 192, 224))
-    data = (b'\0' + gray) * 96
-    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', 112, 96, 8, 2, 0, 0, 0))
+    colors = ('171824', 'faeee0', 'bf3333', 'f07d35', 'ffe24b', '9bc821', '248449', '35a34e',
+              '14bdb2', '1d69b4', '2c36db', '7c45b1', 'd849ac', 'f6a3b6', '63503e', 'a49ba2')
+    rows = [b'\0' + b''.join(bytes.fromhex(color) * 32 for color in colors[start:start + 4])
+            for start in range(0, len(colors), 4)]
+    data = b''.join(row * 32 for row in rows)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', 128, 128, 8, 2, 0, 0, 0))
             + chunk(b'IDAT', zlib.compress(data)) + chunk(b'IEND', b''))
 
 
