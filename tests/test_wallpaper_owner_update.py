@@ -57,3 +57,7 @@ class Receiver(unittest.TestCase):
         before = self.identities()
         self.assertEqual(self.invoke()[0], 1)
         self.assertEqual(self.identities(), before)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
