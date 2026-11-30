@@ -47,6 +47,22 @@ class Receiving(unittest.TestCase):
         self.assertEqual(changed,{'scripts/IdleSession.py','configs/Startup_Apps.lua'})
         self.assertEqual(after['configs/Startup_Apps.lua'][0],builder.startup(self.before['configs/Startup_Apps.lua'][0]));self.assertEqual(after['scripts/IdleSession.py'][0],(ROOT/'config/hypr/scripts/IdleSession.py').read_bytes())
         self.assertEqual(j['status'],'INSTALLED_ACCEPTANCE_PENDING');self.assertIsNone(j['next_session_command'])
+    def test_canonical_variants_retain_their_dropdown_mode(self):
+        ref = 'config/hypr/configs/Startup_Apps.lua'
+        legacy = builder.blob(builder.BASE, ref)
+        current = builder.blob('HEAD', ref)
+        for dropdown in (False, True):
+            with self.subTest(preloaded=dropdown):
+                original = legacy.replace(builder.DROPDOWN_BEFORE, builder.DROPDOWN_AFTER) if dropdown else legacy
+                expected = current if dropdown else current.replace(builder.DROPDOWN_AFTER, builder.DROPDOWN_BEFORE)
+                self.startup.write_bytes(original)
+                code, result, errors = self.invoke()
+                self.assertEqual(code, 0, errors)
+                self.assertEqual(self.startup.read_bytes(), expected)
+                journal = Path(result['transaction'])/'journal.json'
+                self.assertEqual(self.invoke('--rollback', str(journal))[0], 0)
+                self.assertEqual(self.startup.read_bytes(), original)
+
     def test_repeat_and_guarded_rollback_restore_every_original_file(self):
         code,j,err=self.invoke();self.assertEqual(code,0,err);installed=self.inventory();journal=str(Path(j['transaction'])/'journal.json')
         code,j,err=self.invoke();self.assertEqual(code,0,err);self.assertEqual(j['status'],'ALREADY_REPAIRED');self.assertEqual(self.inventory(),installed)

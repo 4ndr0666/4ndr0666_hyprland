@@ -123,15 +123,21 @@ if pid!='0':print('ControlGroup='+Path('/proc',pid,'cgroup').read_text().strip()
         finally:
             for p in children:
                 if p.poll() is None:p.terminate();p.communicate(timeout=3)
-    def test_lua_startup_changes_only_idle_launch_and_quotes_the_installed_helper(self):
+    def test_lua_startup_preserves_other_launches_and_quotes_reviewed_helpers(self):
         lua=shutil.which('texlua') or shutil.which('lua');self.assertTrue(lua)
         harness=self.home/'harness.lua';harness.write_text('hl={on=function(_,fn)fn()end,exec_cmd=function(cmd)print(cmd)end};dofile(arg[1])\n')
         old=subprocess.check_output(['git','show','e86a5adc51f9892c64d5e5a00c1376410828c1f2:config/hypr/configs/Startup_Apps.lua'],cwd=ROOT)
         oldfile=self.home/'before.lua';oldfile.write_bytes(old)
         before=subprocess.check_output([lua,str(harness),str(oldfile)],env=self.env,text=True).splitlines()
         after=subprocess.check_output([lua,str(harness),str(ROOT/'config/hypr/configs/Startup_Apps.lua')],env=self.env,text=True).splitlines()
-        index=before.index('hypridle');self.assertEqual(after[:index]+after[index+1:],before[:index]+before[index+1:])
-        self.assertEqual(shlex.split(after[index]),['python3',str(self.config/'scripts/IdleSession.py'),'start'])
+        expected = before.copy()
+        idle = expected.index('hypridle')
+        self.assertEqual(shlex.split(after[idle]), ['python3', str(self.config/'scripts/IdleSession.py'), 'start'])
+        expected[idle] = after[idle]
+        dropdown = next(i for i, command in enumerate(expected) if command.endswith('/Dropterminal.sh kitty &'))
+        self.assertEqual(shlex.split(after[dropdown]), [str(self.config/'scripts/Dropterminal.sh'), '--preload', 'kitty'])
+        expected[dropdown] = after[dropdown]
+        self.assertEqual(after, expected)
     def test_post_launch_inventory_failure_reports_the_retained_child(self):
         spec=importlib.util.spec_from_file_location('idle_failure_fixture',self.script);api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
         child=self.spawn()

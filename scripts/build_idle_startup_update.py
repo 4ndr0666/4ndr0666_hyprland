@@ -9,6 +9,8 @@ import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
 BASE='e86a5adc51f9892c64d5e5a00c1376410828c1f2'
+DROPDOWN_BEFORE = b'    hl.exec_cmd(scriptsDir .. "/Dropterminal.sh kitty &")\n'
+DROPDOWN_AFTER = b'    hl.exec_cmd(shell_quote(scriptsDir .. "/Dropterminal.sh") .. " --preload kitty")\n'
 FIX='tests/fixtures/personal-paths/idle-origin-desktop/'
 
 
@@ -24,17 +26,31 @@ def startup(raw):
     return raw.replace(before,b'    -- Respect the configured idle owner; do not race a user service.\n    hl.exec_cmd("python3 " .. '+quote.encode()+b'(scriptsDir .. "/IdleSession.py") .. " start")\n')
 
 
+def canonical_variants(before, after):
+    def commands(raw):
+        return [line for line in raw.splitlines() if not line.strip().startswith(b'--')]
+
+    idle_only = startup(before)
+    if commands(idle_only) == commands(after):
+        return [(before, after)]
+    if (before.count(DROPDOWN_BEFORE) != 1 or after.count(DROPDOWN_AFTER) != 1
+            or commands(idle_only) != commands(after.replace(DROPDOWN_AFTER, DROPDOWN_BEFORE))):
+        raise ValueError('Canonical startup has unrelated changes')
+
+    # Each input keeps its own dropdown behavior. In particular, updating a
+    # pre-preload file must not activate the dropdown migration by accident.
+    return [
+        (before, after.replace(DROPDOWN_AFTER, DROPDOWN_BEFORE)),
+        (before.replace(DROPDOWN_BEFORE, DROPDOWN_AFTER), after),
+    ]
+
+
 def configuration(ref):
     pins=json.loads(blob(ref,FIX+'receipt-pins.json'));native=blob(ref,FIX+'configs/Startup_Apps.lua')
     if sha(native)!=pins['.config/hypr/configs/Startup_Apps.lua']:raise ValueError('Native startup fixture identity mismatch')
     canonical_before=blob(BASE,'config/hypr/configs/Startup_Apps.lua');canonical_after=blob(ref,'config/hypr/configs/Startup_Apps.lua')
-    # Only the idle statement/comment differs in canonical and personal variants.
-    if startup(canonical_before).splitlines()!=canonical_after.splitlines():
-        # Canonical comment spelling is allowed to be maintained independently.
-        normalized=lambda raw:[line for line in raw.splitlines() if not line.strip().startswith(b'--')]
-        if normalized(startup(canonical_before))!=normalized(canonical_after):raise ValueError('Canonical startup has unrelated changes')
     variants={}
-    for before,after in [(native,startup(native)),(canonical_before,canonical_after)]:
+    for before,after in [(native,startup(native)), *canonical_variants(canonical_before, canonical_after)]:
         for raw in [before,after]:variants[sha(raw)]=base64.b64encode(after).decode()
     helper=blob(ref,'config/hypr/scripts/IdleSession.py')
     data=dict(candidate=ref,hosts=['theworkpc'],loaders=[pins['.config/hypr/hyprland.lua']],
