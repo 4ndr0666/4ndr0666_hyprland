@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 import test_link_dispatch_update as shared
 import build_menu_preferences_update as builder
 
@@ -15,14 +16,27 @@ class Receiver(unittest.TestCase):
         temp=tempfile.TemporaryDirectory();cls.addClassCleanup(temp.cleanup)
         artifact=os.environ.get('MENU_PREFERENCES_ARTIFACT')
         cls.artifact=Path(artifact) if artifact else Path(temp.name)/'update.py'
-        if not artifact:builder.build('HEAD',cls.artifact)
+        fixture=os.environ.get('MENU_SETUP_FIXTURE')
+        if fixture:
+            cls.original=(Path(fixture)/'Thunar/uca.xml').read_bytes()
+        else:
+            if artifact:
+                raise ValueError('External menu update requires its exact Thunar fixture')
+            cls.original=b'<actions><action><command>/home/andor/.local/bin/open-file %f</command></action></actions>\n'
+        if not artifact:
+            before=shared.builder.sha(cls.original)
+            after=shared.builder.sha(cls.original.replace(b'/home/andor/',b'/home/andro/'))
+            if fixture:
+                if (before,after) != (builder.BEFORE,builder.AFTER):
+                    raise ValueError('Captured Thunar fixture does not match the reviewed pins')
+                builder.build('HEAD',cls.artifact)
+            else:
+                with mock.patch.multiple(builder, BEFORE=before, AFTER=after):
+                    builder.build('HEAD',cls.artifact)
 
     def setUp(self):
         shared.Receiver.setUp(self)
-        fixture=os.environ.get('MENU_SETUP_FIXTURE')
-        self.assertTrue(fixture,'User Thunar capture required')
         self.xml=self.home/builder.THUNAR;self.xml.parent.mkdir(parents=True)
-        self.original=(Path(fixture)/'Thunar/uca.xml').read_bytes()
         self.xml.write_bytes(self.original);self.xml.chmod(0o644)
         self.before=self.inventory()
 

@@ -63,7 +63,7 @@ class DesktopMenus(unittest.TestCase):
         self.menu = Path(self.temp.name) / 'menu'
         for n in ['pgrep','pkill','pidof','hyprctl','rofi','kitty','nvim','notify-send','xdg-user-dir','slurp','grim','wl-copy','viewnior','sleep','play-with-mpv']:
             p=self.bin/n;p.write_text(STUB);p.chmod(0o700)
-        self.env={**os.environ,'HOME':str(self.home),'PATH':str(self.bin)+':'+os.environ['PATH'],'CALLS':str(self.log),'MENU':str(self.menu)}
+        self.env={**os.environ,'HOME':str(self.home),'XDG_CONFIG_HOME':str(self.home/'.config'),'PATH':str(self.bin)+':'+os.environ['PATH'],'CALLS':str(self.log),'MENU':str(self.menu)}
     def calls(self):
         return [json.loads(x) for x in self.log.read_text().splitlines()] if self.log.exists() else []
     def run_script(self,name,**values):

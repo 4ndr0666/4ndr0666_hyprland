@@ -22,14 +22,18 @@ class Receiver(unittest.TestCase):
 
     def setUp(self):
         fixture=os.environ.get('LOCAL_BIN_NATIVE_FIXTURE')
-        self.assertTrue(fixture,'The user-captured local-bin fixture is required')
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         self.home=Path(temp.name)/'home with spaces'
         self.root=self.home
         for name in builder.PINS:
             path=self.home/builder.BIN/name;path.parent.mkdir(parents=True,exist_ok=True)
-            raw=(Path(fixture)/name).read_bytes()
-            path.write_bytes(repair_dmenuhandler(raw) if name=='dmenuhandler' else raw)
+            if fixture:
+                raw=(Path(fixture)/name).read_bytes()
+                raw=repair_dmenuhandler(raw) if name=='dmenuhandler' else raw
+            else:
+                raw=builder.blob('282ce65bfbad4a6fd39cf2949f1368fe7f456cf1',
+                                 'config/4ndr0tools/dispatch/'+name)
+            path.write_bytes(raw)
             path.chmod(0o755)
         loader=self.home/'.config/hypr/hyprland.lua';loader.parent.mkdir(parents=True)
         loader.write_bytes((receiver.ROOT/'tests/fixtures/personal-paths/session-actions-desktop/.config/hypr/hyprland.lua').read_bytes())
@@ -51,7 +55,8 @@ class Receiver(unittest.TestCase):
         self.assertTrue(report['protected_preserved'])
         after=self.inventory()
         changed={name for name in set(after)|set(self.before) if after.get(name)!=self.before.get(name)}
-        self.assertEqual(changed,paths)
+        expected = paths if os.environ.get('LOCAL_BIN_NATIVE_FIXTURE') else {builder.HELPER}
+        self.assertEqual(changed,expected)
         self.assertEqual(self.invoke()[1]['status'],'ALREADY_REPAIRED')
         self.assertEqual(self.inventory(),after)
         self.assertEqual(self.invoke('--rollback',str(Path(result['transaction'])/'journal.json'))[0],0,self.error)

@@ -21,9 +21,9 @@ jobs:
         with:
           # Receivers load pinned fixtures from earlier commits.
           fetch-depth: 0
-      - name: Install Lua runtime and compiler
+      - name: Install Golden Unit test providers
         run: |
           sudo apt-get update
-          sudo apt-get install --yes lua5.4
+          sudo apt-get install --yes lua5.4 ripgrep
       - name: Run complete Golden Unit suite
         run: bash tests/unit/run-golden-units.sh
