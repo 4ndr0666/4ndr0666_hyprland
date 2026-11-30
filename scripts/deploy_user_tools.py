@@ -25,7 +25,7 @@ TOOLS = {'4ndr0pac': ('4ndr0pac', '4ndr0pac'),
          'td-toggle': ('transmission', 'td-toggle'),
          'torwrap': ('transmission', 'torwrap'),
          'peertubetorrent': ('transmission', 'peertubetorrent'),
-         **{name: ('dispatch', name) for name in ('linkhandler', 'wl-handler', 'dmenuhandler')}}
+         **{name: ('dispatch', name) for name in ('linkhandler', 'wl-handler', 'dmenuhandler', 'setbg')}}
 
 
 def real_directory(path):
@@ -49,7 +49,7 @@ def deploy(home):
     python_files = [frontend, root / '4ndr0pac' / 'rollback_plan.py', root / '4ndr0pac' / 'repository_setup.py', root / 'wl-media' / 'media_ipc.py', root / 'bashmount' / 'launch.py']
     shell_files = [root / '4ndr0pac' / '4ndr0pac.sh', root / 'wl-media' / 'wl-media', root / 'bashmount' / 'bashmount']
     python_files.append(root / 'dispatch' / 'open.py')
-    shell_files += [root / 'dispatch' / name for name in ('linkhandler', 'wl-handler', 'dmenuhandler')]
+    shell_files += [root / 'dispatch' / name for name in ('linkhandler', 'wl-handler', 'dmenuhandler', 'setbg')]
     python_files += [root / 'transmission' / name for name in ('manager.py', 'stig_compat.py')]
     shell_files += [root / 'transmission' / name for name in ('transadd', 'td-toggle', 'torwrap', 'peertubetorrent')]
     for path in python_files:

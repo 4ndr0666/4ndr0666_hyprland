@@ -64,6 +64,34 @@ class Picker(unittest.TestCase):
         paths=sorted(str(p) for p in self.wall.rglob('*.png'))
         for i,path in enumerate(paths,1):
             (self.home/'calls').unlink(missing_ok=True);p=self.invoke(ROW=str(i));self.assertEqual(p.returncode,0,p.stderr);calls=self.calls();image=next(r for r in calls if r[:2]==['awww','img']);self.assertEqual(image[2:5],['-o','fixture-output',path]);self.assertIn(['WallustAwww.sh',path],calls);self.assertLess(next(i for i,r in enumerate(calls) if r[0]=='python3'),calls.index(image));self.assertIn('element-icon{size:21.6%;}',next(r for r in calls if r[0]=='rofi'));self.assertEqual(sum(r[0]=='hyprctl' for r in calls),1);self.assertFalse(list(self.tmp.iterdir()))
+    def test_external_image_and_standalone_directory_refresh(self):
+        image = self.file("folder/a 'quoted'.gif", b'GIF89a' + b'\0' * 32)
+        result = self.invoke('--set-image', str(image))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(['WallustAwww.sh', str(image)], self.calls())
+        self.assertEqual(next(row for row in self.calls() if row[:2] == ['awww', 'img'])[2], str(image))
+        self.assertFalse((self.wall/'bg').exists())
+        installed = self.home/'.config/hypr/UserScripts/WallpaperSelect.sh'
+        installed.parent.mkdir()
+        shutil.copy2(SCRIPT, installed)
+        launcher = ROOT/'config/4ndr0tools/dispatch/setbg'
+        result = subprocess.run(
+            [str(launcher), '-s', str(image.parent)], env=self.env,
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.wall/'bg').resolve(), image)
+        self.assertEqual(self.calls().count(['WallustAwww.sh', str(image)]), 2)
+        self.assertEqual(self.calls().count(['Refresh.sh']), 2)
+        self.assertFalse(any(row[0] in ('rofi', 'hyprctl') for row in self.calls()))
+
+    def test_invalid_external_payload_does_not_probe_owner(self):
+        bad = self.file('fake.png', b'plain text')
+        result = self.invoke('--set-image', str(bad))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Expected an image file', result.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_empty_scan_and_reserved_newline_row_never_apply(self):
         p=self.invoke();self.assertEqual(p.returncode,1);self.assertIn('No supported wallpapers',p.stderr);self.assertFalse(any(r[0] in ['hyprctl','rofi','python3','awww'] for r in self.calls()));self.file('bad\nrow.png');p=self.invoke();self.assertEqual(p.returncode,1);self.assertFalse(any(r[0]=='awww' for r in self.calls()));self.assertFalse(list(self.tmp.iterdir()))
     def test_cancel_error_and_invalid_indices_do_not_change_wallpaper(self):

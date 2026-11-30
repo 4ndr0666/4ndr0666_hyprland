@@ -216,6 +216,11 @@ def dispatch(action, feed, entry):
                 argv = ['nsxiv', '-a', '--', str(path)]
             else:
                 saved = wallpaper_copy(path)
+                if os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
+                    controller = Path.home()/'.config/hypr/UserScripts/WallpaperSelect.sh'
+                    option = '--remember-image' if entry == 'wl-handler' else '--set-image'
+                    run([str(controller), option, str(saved)], timeout=240)
+                    return
                 argv = ['setbg', str(saved)] if entry == 'wl-handler' else ['swaybg', '-i', str(saved), '--mode', 'fill']
             if action == 'setbg' and entry != 'wl-handler':
                 # swaybg is a persistent wallpaper daemon. Its input is cached.

@@ -31,8 +31,11 @@ viewer. Curl uses a 15-second connection deadline, 120-second total deadline and
 Remote documents have separate private temporary directories. The dispatcher
 waits for the selected viewer to finish before deleting its input. This deliberately
 replaces the old background viewer/private-file leak with a supervised lifetime.
-Interactive applications have no arbitrary lifetime deadline. The menu's wallpaper
-daemon remains detached. A selected application that forks away from its launcher
+Interactive applications have no arbitrary lifetime deadline. In Hyprland the wallpaper action uses the existing awww controller, then
+refreshes the Wallust palette and desktop. Both chooser entries target all
+outputs. wl-handler and the standalone setbg launcher also remember the image at
+~/Wallpapers/bg. The standalone launcher retains directory selection for LF
+and nsxiv. Other Wayland sessions retain their legacy wallpaper route. A selected application that forks away from its launcher
 must retain its own input; Zathura, nsxiv and feh normally remain foreground.
 
 Wallpaper inputs persist in an owner-only content-addressed cache at

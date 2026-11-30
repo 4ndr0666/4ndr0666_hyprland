@@ -33,6 +33,7 @@ class Dispatch(unittest.TestCase):
                     'LOG':str(self.log), 'XDG_CACHE_HOME':str(self.home/'.cache'),
                     'CHOICE':'copy url', 'XDG_DATA_HOME':str(self.home/'.local/share'), 'XDG_DATA_DIRS':str(self.root/'system share'), 'TMPDIR':str(self.root), 'BROWSER':'browser --private',
                     'TERMINAL':'terminal --title test', 'EDITOR':'editor -f'}
+        self.env.pop('HYPRLAND_INSTANCE_SIGNATURE', None)
         for name in ('browser', 'terminal', 'mpv', 'nsxiv', 'feh', 'zathura', 'setbg', 'swaybg', 'qndl'):
             self.stub(name, 'record(sys.argv[1:])')
         self.stub('wl-copy', 'record(sys.stdin.read())')
@@ -177,6 +178,24 @@ class Dispatch(unittest.TestCase):
         with mock.patch.object(mod.shutil,'which',side_effect=lambda name: None if name=='wofi' else '/bin/dmenu'),mock.patch.object(mod.subprocess,'run',return_value=subprocess.CompletedProcess([],0,'zathura\n','')) as invoke:
             self.assertEqual(mod.menu('Open it with?',mod.CHOICES),'zathura')
             self.assertEqual(invoke.call_args.args[0],['dmenu','-i','-p','Open it with?'])
+
+    def test_hyprland_wallpaper_choosers_use_controller_without_swaybg(self):
+        self.env.update(CHOICE='setbg', HYPRLAND_INSTANCE_SIGNATURE='test')
+        image = self.home/'wallpaper.png'
+        image.write_bytes(b'image')
+        self.stub('WallpaperSelect.sh', 'record(sys.argv[1:])')
+        controller = self.home/'.config/hypr/UserScripts/WallpaperSelect.sh'
+        controller.parent.mkdir(parents=True)
+        (self.bin/'WallpaperSelect.sh').rename(controller)
+        for entry in ('dmenuhandler', 'wl-handler'):
+            result = self.call(entry, str(image))
+            self.assertEqual(result.returncode, 0, result.stderr)
+        direct, remembered = self.calls('WallpaperSelect.sh')
+        self.assertEqual(direct[0], '--set-image')
+        self.assertEqual(remembered, ['--remember-image', direct[1]])
+        self.assertEqual(Path(direct[1]).read_bytes(), b'image')
+        self.assertFalse(self.calls('swaybg'))
+        self.assertFalse(self.calls('setbg'))
 
     def test_requested_feh_and_desktop_editor_use_literal_selected_file(self):
         path=self.home/"quote ' image.png";path.write_bytes(b'image')

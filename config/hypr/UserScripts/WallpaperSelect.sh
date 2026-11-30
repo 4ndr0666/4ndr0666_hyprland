@@ -191,10 +191,11 @@ menu() {
 
 apply_image_wallpaper() {
     local image_path="$1"
+    shift
     # Confirm the established awww owner before changing any competing client.
     timeout --kill-after=1s 5s awww query >/dev/null
     kill_wallpaper_for_image
-    timeout --kill-after=1s 10s awww img -o "$focused_monitor" "$image_path" "${AWWW_PARAMS[@]}"
+    timeout --kill-after=1s 10s awww img "$@" "$image_path" "${AWWW_PARAMS[@]}"
     "$SCRIPTSDIR/WallustAwww.sh" "$image_path"
     "$SCRIPTSDIR/Refresh.sh"
 }
@@ -248,11 +249,33 @@ main() {
     [[ "$choice" =~ ^(0|[1-9][0-9]{0,8})$ ]] && ((choice <= ${#PICS[@]})) || { printf '%s\n' 'Invalid wallpaper row index.' >&2; return 1; }
     if ((choice == 0)); then path=$RANDOM_PIC; else path=${PICS[choice-1]}; fi
     [[ -f "$path" ]] || { printf '%s\n' 'Selected wallpaper disappeared; nothing was applied.' >&2; return 1; }
-    case "${path,,}" in *.mp4|*.mkv|*.mov|*.webm) apply_video_wallpaper "$path" ;; *) apply_image_wallpaper "$path" ;; esac
+    case "${path,,}" in *.mp4|*.mkv|*.mov|*.webm) apply_video_wallpaper "$path" ;; *) apply_image_wallpaper "$path" -o "$focused_monitor" ;; esac
+}
+
+set_external_image() {
+    local image_path mime link="$wallDIR/bg"
+    image_path="$(realpath -e -- "$1")"
+    [[ -f "$image_path" ]] || { printf '%s\n' 'Expected an existing image file.' >&2; return 1; }
+    mime="$(file --brief --mime-type -- "$image_path")"
+    [[ "$mime" == image/* ]] || { printf '%s\n' 'Expected an image file.' >&2; return 1; }
+    if [[ "$2" == --remember-image && -e "$link" && ! -L "$link" ]]; then
+        printf 'Preserved wallpaper link destination: %s\n' "$link" >&2
+        return 1
+    fi
+    apply_image_wallpaper "$image_path"
+    if [[ "$2" == --remember-image ]]; then
+        mkdir -p -- "$wallDIR"
+        if [[ -L "$link" ]]; then
+            ln -sfnT -- "$image_path" "$link"
+        else
+            ln -sT -- "$image_path" "$link"
+        fi
+    fi
 }
 
 case "${1-}" in
-    -h|--help) printf '%s\n' 'Usage: WallpaperSelect.sh' 'Common command:' '  WallpaperSelect.sh   Open the image/video wallpaper chooser (Super+W).' 'Other image helpers use --prepare-image internally to share current-session ownership checks.' ;;
+    -h|--help) printf '%s\n' 'Usage: WallpaperSelect.sh' 'Common command:' '  WallpaperSelect.sh   Open the image/video wallpaper chooser (Super+W).' '  WallpaperSelect.sh --set-image PATH   Apply an image on all outputs and refresh Wallust.' 'Other image helpers use --prepare-image internally to share current-session ownership checks.' ;;
+    --set-image|--remember-image) (($# == 2)) || exit 2; set_external_image "$2" "$1" ;;
     --prepare-image) (($# == 1)) || exit 2; kill_wallpaper_for_image ;;
     '') main ;;
     *) printf '%s\n' 'Usage: WallpaperSelect.sh' >&2; exit 2 ;;
