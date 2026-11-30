@@ -1,49 +1,45 @@
 #!/usr/bin/env bash
-# /* ----  https://github.com/4ndr0666  ---- */  ##
-# Clipboard Manager. This script uses cliphist, rofi, and wl-copy.
+# Manage cliphist entries without disturbing other Rofi menus.
+set -euo pipefail
 
-# Variables
-rofi_theme="$HOME/.config/rofi/config-clipboard.rasi"
-msg='**note** CTRL DEL = cliphist del (entry)   or   ALT DEL - cliphist wipe (all)'
-# Actions:
-# CTRL Del to delete an entry
-# ALT Del to wipe clipboard contents
-
-# Check if rofi is already running
-if pidof rofi > /dev/null; then
-  pkill rofi
-fi
+theme="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/config-clipboard.rasi"
+message='Ctrl+Delete removes the selected entry. Alt+Delete clears clipboard history.'
+payload=
+cleanup() {
+    if [[ -n "$payload" ]]; then rm -f -- "$payload"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 while true; do
-    result=$(
-        rofi -i -dmenu \
-            -kb-custom-1 "Control-Delete" \
-            -kb-custom-2 "Alt-Delete" \
-            -config $rofi_theme < <(cliphist list) \
-			-mesg "$msg" 
-    )
-
-    case "$?" in
-        1)
-            exit
+    history=$(cliphist list)
+    status=0
+    selection=$(rofi -i -dmenu -no-custom -format s \
+        -kb-custom-1 Control-Delete -kb-custom-2 Alt-Delete \
+        -config "$theme" -mesg "$message" <<< "$history") || status=$?
+    case "$status" in
+        1) exit 0 ;;
+        0|10)
+            [[ -n "$selection" ]] || exit 0
+            if [[ "$selection" == *$'\n'* ]] || ! grep -Fxq -- "$selection" <<< "$history"; then
+                printf '%s\n' 'Clipboard history selection did not match a listed entry.' >&2
+                exit 1
+            fi
+            if ((status == 10)); then
+                cliphist delete <<< "$selection"
+                continue
+            fi
+            # Complete decoding before wl-copy can replace the current selection.
+            payload=$(mktemp "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/hypr-clipboard.XXXXXX")
+            cliphist decode <<< "$selection" > "$payload"
+            wl-copy < "$payload"
+            exit 0
             ;;
-        0)
-            case "$result" in
-                "")
-                    continue
-                    ;;
-                *)
-                    cliphist decode <<<"$result" | wl-copy
-                    exit
-                    ;;
-            esac
-            ;;
-        10)
-            cliphist delete <<<"$result"
-            ;;
-        11)
-            cliphist wipe
+        11) cliphist wipe ;;
+        *)
+            printf 'Clipboard history menu failed (exit %s).\n' "$status" >&2
+            exit "$status"
             ;;
     esac
 done
-
