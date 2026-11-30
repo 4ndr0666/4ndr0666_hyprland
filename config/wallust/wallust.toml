@@ -30,6 +30,9 @@ palette = "saliencedark"
 #  100        Colors are exact opposite
 threshold = 6
 
+# Improve contrast against the generated background before rendering templates.
+check_contrast = true
+
 [templates]
 cava.template = 'colors-cava'
 cava.target = '~/.config/cava/config'

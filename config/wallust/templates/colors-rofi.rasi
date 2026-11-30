@@ -1,31 +1,54 @@
  /* ----  https://github.com/4ndr0666  ---- */
  /* wallust template - colors-rofi */
 
+{# WCAG relative luminance of 8-bit sRGB. Float casts recover macro values. #}
+{%- macro linear(channel) -%}
+    {%- set value = (channel | int) / 255.0 -%}
+    {{- value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 -}}
+{%- endmacro -%}
+{%- macro luminance(color) -%}
+    {{- 0.2126 * (linear(color | red) | float)
+        + 0.7152 * (linear(color | green) | float)
+        + 0.0722 * (linear(color | blue) | float) -}}
+{%- endmacro -%}
+{%- macro readable(ink, surface) -%}
+    {%- set fg = luminance(ink) | float -%}
+    {%- set bg = luminance(surface) | float -%}
+    {%- set contrast = (fg + 0.05) / (bg + 0.05) if fg >= bg else (bg + 0.05) / (fg + 0.05) -%}
+    {%- if contrast >= 4.5 -%}
+        {{- ink -}}
+    {%- elif (bg + 0.05) / 0.05 >= 1.05 / (bg + 0.05) -%}
+        #000000
+    {%- else -%}
+        #ffffff
+    {%- endif -%}
+{%- endmacro %}
+
 * {
 active-background: {{color12}};
-active-foreground: {{foreground}};
+active-foreground: {{ readable(foreground, color12) }};
 normal-background: {{background}};
-normal-foreground: {{foreground}};
+normal-foreground: {{ readable(foreground, background) }};
 urgent-background: {{color13}};
-urgent-foreground: {{foreground}};
+urgent-foreground: {{ readable(foreground, color13) }};
 
 alternate-active-background: {{color11}};
-alternate-active-foreground: {{foreground}};
+alternate-active-foreground: {{ readable(foreground, color11) }};
 alternate-normal-background: {{background}};
-alternate-normal-foreground: {{foreground}};
+alternate-normal-foreground: {{ readable(foreground, background) }};
 alternate-urgent-background: {{background}};
-alternate-urgent-foreground: {{foreground}};
+alternate-urgent-foreground: {{ readable(foreground, background) }};
 
 selected-active-background: {{color12}};
-selected-active-foreground: {{background}};
+selected-active-foreground: {{ readable(background, color12) }};
 selected-normal-background: {{color12}};
-selected-normal-foreground: {{background}};
+selected-normal-foreground: {{ readable(background, color12) }};
 selected-urgent-background: {{color11}};
-selected-urgent-foreground: {{background}};
+selected-urgent-foreground: {{ readable(background, color11) }};
 
 background-color: {{background}};
 background: rgba(0,0,0,0.7);
-foreground: {{foreground}};
+foreground: {{ readable(foreground, background) }};
 border-color: {{color12}};
 background-alt: {{background}};
 selected: {{color12}};
