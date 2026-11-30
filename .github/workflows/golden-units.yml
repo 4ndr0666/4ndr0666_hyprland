@@ -24,6 +24,6 @@ jobs:
       - name: Install Golden Unit test providers
         run: |
           sudo apt-get update
-          sudo apt-get install --yes lua5.4 ripgrep
+          sudo apt-get install --yes lua5.4 ripgrep zsh
       - name: Run complete Golden Unit suite
         run: bash tests/unit/run-golden-units.sh
