@@ -26,10 +26,12 @@ with tempfile.TemporaryDirectory(prefix="hyprsunset-test.") as tmp:
         path.write_text("#!/usr/bin/env bash\nset -eu\n" + body + "\n")
         path.chmod(0o700)
 
-    def run(action, expected=0, **settings):
+    def run(action, expected=0, error_text=None, **settings):
         result = subprocess.run(["bash", script, action], env={**env, **settings},
                                 capture_output=True, text=True, timeout=12)
         assert result.returncode == expected, result
+        if error_text is not None:
+            assert error_text in result.stderr, result
         return result.stdout
 
     def status(**settings):
@@ -54,7 +56,13 @@ case "$2 ${3:-}" in
 esac
 ''')
     stub("hyprsunset", '''
-[[ "$*" == '--config /dev/null --identity' ]]
+[[ "$*" == '--identity' ]]
+[[ "$XDG_CONFIG_HOME" == "$XDG_RUNTIME_DIR/hypr/fixture/.hyprsunset-manual."* ]]
+[[ $(<"$XDG_CONFIG_HOME/hypr/hyprsunset.conf") == '# Manual mode. No scheduled profiles.' ]]
+if [[ -f "$HOME/reject-start" ]]; then
+    echo 'fixture provider argument failure' >&2
+    exit 7
+fi
 echo started >> "$HOME/starts"
 echo true > "$HOME/identity"
 exec python3 -c 'import os, socket, time
@@ -75,6 +83,10 @@ time.sleep(0.6)'
         run("toggle", 1)
         assert not state.exists()
         (home / "other-provider").unlink()
+        (home / "reject-start").touch()
+        run("toggle", 1, "fixture provider argument failure")
+        assert not state.exists() and not provider_socket.exists()
+        (home / "reject-start").unlink()
 
         run("toggle")
         active = status()

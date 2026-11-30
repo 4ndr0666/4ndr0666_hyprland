@@ -54,7 +54,7 @@ status() {
 }
 
 start_provider() {
-  local provider_pid attempt rc
+  local provider_pid attempt rc manual_dir
   command -v hyprsunset >/dev/null || fail 'hyprsunset is missing'
   if pgrep -u "$UID" -x hyprsunset >/dev/null; then
     fail 'a provider is already running without IPC for this session'
@@ -63,15 +63,27 @@ start_provider() {
     [[ $rc == 1 ]] || fail 'could not check for an existing provider'
   fi
 
-  # Manual mode starts neutral and leaves the optional schedule file unused.
-  nohup hyprsunset --config /dev/null --identity </dev/null >/dev/null 2>&1 9>&- &
+  # v0.4.0 does not consume the argument to --config. Give the
+  # provider a private XDG config root containing no scheduled profiles.
+  manual_dir=$(mktemp -d "$SESSION_DIR/.hyprsunset-manual.XXXXXX") ||
+    fail 'could not create a private config directory'
+  mkdir -- "$manual_dir/hypr" &&
+    printf '%s\n' '# Manual mode. No scheduled profiles.' > "$manual_dir/hypr/hyprsunset.conf" ||
+    fail 'could not write the manual config'
+  XDG_CONFIG_HOME="$manual_dir" nohup hyprsunset --identity </dev/null >"$manual_dir/startup.log" 2>&1 9>&- &
   provider_pid=$!
   for ((attempt = 0; attempt < 30; attempt++)); do
     [[ ! -S "$PROVIDER_SOCKET" ]] || return 0
     kill -0 "$provider_pid" 2>/dev/null || break
     sleep 0.1
   done
-  fail 'provider did not open its current-session socket'
+  if ! kill -0 "$provider_pid" 2>/dev/null; then
+    rc=0
+    wait "$provider_pid" || rc=$?
+    printf 'Hyprsunset: provider exited with status %s\n' "$rc" >&2
+  fi
+  tail -n 12 -- "$manual_dir/startup.log" >&2
+  fail "provider did not open its current-session socket; log: $manual_dir/startup.log"
 }
 
 save_preference() (
