@@ -18,10 +18,15 @@ class Receiver(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)/'desktop home'
         self.env = {**os.environ, 'HOME': str(self.home)}
-        for name, (source, _) in builder.PINS.items():
+        capture = os.environ.get('LOCAL_BIN_NATIVE_FIXTURE')
+        previous_setbg = Path(capture)/'setbg' if capture else (
+            receiver.ROOT/'tests/fixtures/wallpaper-owner/setbg.sh'
+        )
+        for name, (source, pin) in builder.PINS.items():
             path = self.home/name
             path.parent.mkdir(parents=True, exist_ok=True)
-            raw = (Path(os.environ['LOCAL_BIN_NATIVE_FIXTURE'])/'setbg').read_bytes() if path.name == 'setbg' else builder.blob('8260165', source)
+            raw = previous_setbg.read_bytes() if path.name == 'setbg' else builder.blob('8260165', source)
+            self.assertEqual(builder.sha(raw), pin, name)
             path.write_bytes(raw)
             path.chmod(0o644 if path.name == 'open.py' else 0o755)
         self.artifact = Path(folder.name)/'update.py'
