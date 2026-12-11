@@ -7,8 +7,8 @@ UserScripts="$HOME/.config/hypr/UserScripts"
 RASI="$UserScripts/rofi/4ndr0666.rasi"
 
 # Kill Rofi if already running before execution
-if pgrep -x "rofi" >/dev/null; then
-    pkill rofi
+if pgrep -x -u "$(id -u)" -- rofi >/dev/null 2>&1; then
+    pkill -x -u "$(id -u)" -- rofi >/dev/null 2>&1 || true
 fi
 
 # Run

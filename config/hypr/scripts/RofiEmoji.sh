@@ -6,8 +6,8 @@ rofi_theme="$HOME/.config/rofi/config-emoji.rasi"
 msg='Click or Return to choose || Ctrl V to Paste'
 
 # Check if rofi is already running
-if pidof rofi > /dev/null; then
-  pkill rofi
+if pgrep -x -u "$(id -u)" -- rofi >/dev/null 2>&1; then
+  pkill -x -u "$(id -u)" -- rofi >/dev/null 2>&1 || true
 fi
 
 sed '1,/^# # DATA # #$/d; /^: <<\x27__ROFI_EMOJI_DATA__\x27$/d; /^__ROFI_EMOJI_DATA__$/d' "$0" | \

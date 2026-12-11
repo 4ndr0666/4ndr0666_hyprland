@@ -49,8 +49,8 @@ rofi_theme="$HOME/.config/rofi/config-search.rasi"
 msg='Search using the configured web browser'
 
 # Kill Rofi if already running before execution
-if pgrep -x "rofi" >/dev/null; then
-    pkill rofi
+if pgrep -x -u "$(id -u)" -- rofi >/dev/null 2>&1; then
+    pkill -x -u "$(id -u)" -- rofi >/dev/null 2>&1 || true
 fi
 
 # Open Rofi and pass the selected query to xdg-open for the configured search engine

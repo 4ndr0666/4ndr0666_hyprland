@@ -56,9 +56,8 @@ main() {
 }
 
 # Kill Rofi if already running before execution
-if pgrep -x "rofi" >/dev/null; then
-    pkill rofi
-    #exit 0
+if pgrep -x -u "$(id -u)" -- rofi >/dev/null 2>&1; then
+    pkill -x -u "$(id -u)" -- rofi >/dev/null 2>&1 || true
 fi
 
 main

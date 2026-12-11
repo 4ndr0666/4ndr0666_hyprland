@@ -194,8 +194,8 @@ if [[ "${1:-}" == "--toggle-rainbow-borders" ]]; then
     exit $?
 fi
 
-if pidof rofi > /dev/null; then
-  pkill rofi
+if pgrep -x -u "$(id -u)" -- rofi >/dev/null 2>&1; then
+  pkill -x -u "$(id -u)" -- rofi >/dev/null 2>&1 || true
 fi
 
 main

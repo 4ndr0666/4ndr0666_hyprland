@@ -54,9 +54,14 @@ class KeyboardPreference(unittest.TestCase):
 
     def test_real_lua_removes_only_the_per_window_binding(self):
         defaults = receiver.ROOT / 'config/hypr/configs/Keybinds.lua'
-        lines = [line for line in defaults.read_bytes().splitlines()
-                 if line.startswith((b'hl.bind("ALT_L + SHIFT_L"', b'hl.bind("' + CHORD + b'"'))]
-        self.assertEqual(len(lines), 2)
+        default_lines = [line for line in defaults.read_bytes().splitlines()
+                         if line.startswith((b'hl.bind("ALT_L + SHIFT_L"', b'hl.bind("' + CHORD + b'"'))]
+        self.assertEqual(len(default_lines), 1)
+        self.assertTrue(default_lines[0].startswith(b'hl.bind("ALT_L + SHIFT_L"'))
+        lines = [
+            default_lines[0],
+            b'hl.bind("' + CHORD + b'", hl.dsp.exec_cmd(scriptsDir .. "/Tak0-Per-Window-Switch.sh"), { locked = true })',
+        ]
         before = (self.home / BINDINGS).read_bytes()
         after = transform_menu(BINDINGS, before)
         prelude = b'''

@@ -62,8 +62,8 @@ main() {
 }
 
 # Check if rofi is already running
-if pidof rofi > /dev/null; then
-  pkill rofi
+if pgrep -x -u "$(id -u)" -- rofi >/dev/null 2>&1; then
+  pkill -x -u "$(id -u)" -- rofi >/dev/null 2>&1 || true
 fi
 
 main

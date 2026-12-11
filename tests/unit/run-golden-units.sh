@@ -76,6 +76,7 @@ TESTS=(
   tests/unit/test-rofibeats.sh
   tests/unit/test-local-bin-update.sh
   tests/unit/test-us-keyboard-preference.sh
+  tests/unit/test-per-window-retirement-and-rofi-scope.sh
   tests/unit/test-newsboat-downloads.sh
   tests/unit/test-bashmount-integration.sh
   tests/unit/test-transmission-integration.sh
