@@ -150,7 +150,7 @@ def main():
                 return 0
         operation = ['mv', '-iv'] if options.action == 'move' else ['cp', '-ivr']
         if options.graphical:
-            operation = ['mv', '--update=none-fail'] if options.action == 'move' else ['cp', '--update=none-fail']
+            operation = ['mv', '--update=none-fail'] if options.action == 'move' else ['cp', '-r', '--update=none-fail']
         subprocess.run([*operation, '--target-directory='+target, '--', *files], check=True)
         try:
             subprocess.run(['notify-send', f'{options.action.capitalize()} complete', f'Sent to {target}'],

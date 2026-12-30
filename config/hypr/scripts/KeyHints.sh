@@ -217,6 +217,9 @@ if [ -n "$yad_output" ]; then
 		"LF")
 			kitty -e lf &
 			;;
+		"Yazi")
+			kitty -e yazi &
+			;;
 		"grim")
 			grim ~/Pictures/Screenshots/$(date +'%Y-%m-%d+%H:%M:%S').png &
 			;;
@@ -232,18 +235,6 @@ if [ -n "$yad_output" ]; then
 		"Immediate Exit")
 			hint_action "hyprctl exit"
 			;;
-		"MPV")
-			mpv --player-operation-mode=pseudo-gui &
-			;;
-		"wofi_media.sh")
-			"$HOME/.local/bin/wofi_media.sh" &
-			;;
-		"torwrap")
-			"$HOME/.local/bin/torwrap" &
-			;;
-		"4ndr0pac")
-			kitty -e "$HOME/.local/bin/4ndr0pac" &
-			;;
 		"Play With MPV")
 			"$HOME/.config/hypr/scripts/PlayWithMPV.sh" &
 			;;
@@ -251,10 +242,22 @@ if [ -n "$yad_output" ]; then
 			kitty -e mpv --player-operation-mode=pseudo-gui &
 			;;
 		"Vidcut")
-			vidcut &
+			"$HOME/.local/bin/vidcut" &
 			;;
 		"Jdownloader")
 			jdownloader &
+			;;
+		"torwrap")
+			"$HOME/.local/bin/torwrap" &
+			;;
+		"4ndr0pac")
+			kitty -e "$HOME/.local/bin/4ndr0pac" &
+			;;
+		"MPV")
+			mpv --player-operation-mode=pseudo-gui &
+			;;
+		"wofi_media.sh")
+			"$HOME/.local/bin/wofi_media.sh" &
 			;;
 		*.sh | *.py)
 			if [[ -x "$HOME/.config/hypr/scripts/$clean_cmd" ]]; then

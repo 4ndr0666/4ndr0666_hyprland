@@ -26,7 +26,7 @@ if [[ ! -f "$rofi_wallust" ]]; then
     exit 1
 fi
 
-# Directory for mako
+# Directory for swaync
 iDIR="$HOME/.config/swaync/images"
 iDIRi="$HOME/.config/swaync/icons"
 

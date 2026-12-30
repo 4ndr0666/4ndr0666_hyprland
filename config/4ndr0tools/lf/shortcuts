@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 "$HOME/.config/4ndr0tools/lf/shortcuts.py" "$@"
+exec python3 -I "${XDG_CONFIG_HOME:-$HOME/.config}/4ndr0tools/lf/shortcuts.py" "$@"
