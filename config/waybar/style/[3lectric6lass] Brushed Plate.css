@@ -1,0 +1,324 @@
+/* ----  https://github.com/4ndr0666  ---- */
+/* [3lectric6lass] Brushed Plate (3LG v1.3 Canonical GTK3 Waybar Theme) */
+
+@define-color metal950 #080D11;
+@define-color metal900 #0D1419;
+@define-color metal850 #111A20;
+@define-color metal800 #172229;
+@define-color metal700 #26343B;
+@define-color metal500 #52616A;
+@define-color metal300 #9AA7AC;
+@define-color metal100 #D6E0E3;
+
+@define-color text_primary #C7D1D5;
+@define-color text_secondary #8D9AA0;
+@define-color text_disabled #56636A;
+@define-color inactive_groove #202B31;
+
+@define-color emitter #15FFFF;
+@define-color emitter_hi #8FFFFF;
+@define-color emitter_shadow #00666B;
+
+@define-color danger #E32655;
+@define-color warning #C58B43;
+@define-color success #78B99A;
+
+* {
+  font-family: "FiraCode Nerd Font", "Fira Code", "JetBrainsMono Nerd Font", monospace;
+  font-weight: 600;
+  font-size: 12px;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+/* L0 — Continuous dark brushed-alloy instrument plate */
+window#waybar {
+  background-color: @metal900;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(214, 224, 227, 0.024) 0px,
+      rgba(214, 224, 227, 0.024) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(
+      180deg,
+      #16232B 0%,
+      #0D1419 52%,
+      #091015 100%
+    );
+  color: @text_primary;
+  border: 1px solid @metal700;
+  border-top: 1px solid #3C4F59;
+  border-bottom: 1px solid #1B272E;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(214, 224, 227, 0.11),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85);
+}
+
+window#waybar.hidden {
+  opacity: 0.2;
+}
+
+/* Tooltips — recessed metal popover */
+tooltip {
+  background-color: @metal950;
+  background-image: linear-gradient(180deg, #111A20 0%, #080D11 100%);
+  color: @text_primary;
+  border: 1px solid @emitter_shadow;
+  border-radius: 3px;
+  box-shadow: inset 0 1px 0 rgba(21, 255, 255, 0.14);
+}
+
+tooltip label {
+  font-family: "Noto Sans", "FiraCode Nerd Font", sans-serif;
+  color: @text_primary;
+  padding: 4px 8px;
+}
+
+/* L1 — Debossed module slots (cold & flush at rest) */
+#clock,
+#cpu,
+#memory,
+#disk,
+#temperature,
+#backlight,
+#battery,
+#network,
+#pulseaudio,
+#wireplumber,
+#bluetooth,
+#tray,
+#idle_inhibitor,
+#language,
+#keyboard-state,
+#privacy,
+#mpd,
+#mpris,
+#custom-menu,
+#custom-filemanager,
+#custom-updater,
+#custom-swaync,
+#custom-transmission,
+#custom-weather,
+#custom-power,
+#custom-lock,
+#custom-hint,
+#custom-keyboard,
+#custom-nightlight,
+#custom-cava_mviz,
+#custom-playerctl,
+#custom-cycle_wall,
+#custom-browser,
+#custom-terminal,
+#custom-settings {
+  background-color: @metal950;
+  background-image: linear-gradient(180deg, #0B1217 0%, #080D11 100%);
+  color: @text_primary;
+  border: 1px solid @metal700;
+  border-radius: 3px;
+  margin: 4px 2px;
+  padding: 2px 9px;
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.85),
+    inset 0 -1px 0 rgba(214, 224, 227, 0.06);
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+/* Hover — restrained recessed teal conductor pre-glow */
+#clock:hover,
+#cpu:hover,
+#memory:hover,
+#disk:hover,
+#network:hover,
+#pulseaudio:hover,
+#wireplumber:hover,
+#idle_inhibitor:hover,
+#custom-menu:hover,
+#custom-filemanager:hover,
+#custom-updater:hover,
+#custom-swaync:hover,
+#custom-transmission:hover,
+#custom-lock:hover,
+#custom-hint:hover,
+#custom-settings:hover {
+  border-color: @emitter_shadow;
+  color: @metal100;
+  background-image: linear-gradient(180deg, #0E1B22 0%, #091217 100%);
+}
+
+/* Brand/menu slot — recessed cyan glyph well (matches 4NDR0SUITE left glyph well) */
+#custom-menu {
+  color: @emitter;
+  border-color: @emitter_shadow;
+  background-image: linear-gradient(180deg, #0E252E 0%, #071318 100%);
+  padding: 2px 10px;
+}
+
+#custom-menu:hover {
+  border-color: @emitter;
+  color: @emitter_hi;
+}
+
+/* Active window readout — Noto Sans in restrained cyan, compact padding for width */
+#window {
+  font-family: "Noto Sans", "FiraCode Nerd Font", sans-serif;
+  font-weight: 600;
+  font-size: 11.5px;
+  color: @emitter;
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  margin: 4px 4px;
+  padding: 2px 6px;
+}
+
+window#waybar.empty #window {
+  color: @text_disabled;
+}
+
+/* L2 — Workspace groove container & L3 — Singular active cyan emitter */
+#workspaces {
+  background-color: @metal950;
+  border: 1px solid @metal700;
+  border-radius: 3px;
+  margin: 4px 3px;
+  padding: 2px 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.85),
+    inset 0 -1px 0 rgba(214, 224, 227, 0.06);
+}
+
+#workspaces button {
+  background-color: transparent;
+  color: @text_secondary;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  margin: 0 2px;
+  padding: 0 8px;
+  min-width: 18px;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+#workspaces button:hover {
+  background-color: @metal850;
+  border-color: @metal500;
+  color: @metal100;
+}
+
+#workspaces button.empty {
+  color: @text_disabled;
+}
+
+#workspaces button.active {
+  background-color: #0B2028;
+  background-image: linear-gradient(180deg, #102B35 0%, #08171E 100%);
+  color: @emitter;
+  border: 1px solid @emitter;
+  border-bottom: 2px solid @emitter;
+  box-shadow:
+    inset 0 1px 0 rgba(143, 255, 255, 0.30),
+    inset 0 -1px 4px rgba(21, 255, 255, 0.20);
+}
+
+#workspaces button.urgent {
+  background-color: #210E15;
+  color: @danger;
+  border: 1px solid @danger;
+}
+
+/* Clocks — crisp operational telemetry chips */
+#clock {
+  color: @metal100;
+  font-weight: 700;
+  padding: 2px 10px;
+}
+
+/* Secondary telemetry — subdued neutral until state escalates */
+#memory,
+#disk,
+#cpu,
+#temperature,
+#network {
+  color: @text_secondary;
+}
+
+/* Minimal stacked value-over-label footprint for 3LG memory & disk */
+#memory.3lg,
+#disk.3lg {
+  padding: 1px 7px;
+  margin: 4px 2px;
+  min-width: 34px;
+}
+
+#temperature.critical,
+#battery.critical:not(.charging),
+#memory.critical,
+#disk.critical {
+  color: @danger;
+  border-color: @danger;
+  background-image: linear-gradient(180deg, #210E15 0%, #14090D 100%);
+}
+
+#battery.warning:not(.charging),
+#pulseaudio.muted,
+#wireplumber.muted,
+#network.disconnected {
+  color: @warning;
+  border-color: #6B4D26;
+}
+
+#battery.charging,
+#battery.plugged {
+  color: @success;
+  border-color: #365C4B;
+}
+
+/* Idle inhibitor — cold at rest, lit inset indicator when active */
+#idle_inhibitor {
+  color: @text_secondary;
+}
+
+#idle_inhibitor.activated {
+  color: @emitter;
+  border-color: @emitter_shadow;
+  border-bottom: 2px solid @emitter;
+  background-image: linear-gradient(180deg, #0E252E 0%, #08171E 100%);
+}
+
+/* Destructive power action — cold at rest, restrained red cut on hover */
+#custom-power {
+  color: @text_secondary;
+  padding: 2px 10px;
+}
+
+#custom-power:hover {
+  color: @danger;
+  border-color: @danger;
+  background-image: linear-gradient(180deg, #210E15 0%, #14090D 100%);
+}
+
+/* Separators & tray */
+#custom-separator {
+  color: @metal700;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  margin: 0;
+  padding: 0 2px;
+}
+
+#tray > .passive {
+  -gtk-icon-effect: dim;
+}
+
+#tray > .needs-attention {
+  -gtk-icon-effect: highlight;
+  border-bottom: 2px solid @danger;
+}

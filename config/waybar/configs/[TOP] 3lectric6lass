@@ -1,0 +1,82 @@
+// === [TOP] 3lectric6lass (3LG v1.3 Instrument Plate) === //
+
+{
+"include": [
+  "$HOME/.config/waybar/Modules",
+  "$HOME/.config/waybar/ModulesWorkspaces",
+  "$HOME/.config/waybar/ModulesCustom",
+  "$HOME/.config/waybar/ModulesGroups",
+  "$HOME/.config/waybar/UserModules"
+  ],
+"layer": "top",
+"exclusive": true,
+"passthrough": false,
+"position": "top",
+"height": 34,
+"spacing": 4,
+"fixed-center": true,
+"ipc": true,
+"margin-top": 4,
+"margin-left": 6,
+"margin-right": 6,
+
+"modules-left": [
+	"custom/menu#4ndr0666",
+	"custom/updater",
+	"custom/filemanager#4ndr0666",
+	"hyprland/window#3lg"
+	],
+
+"modules-center": [
+	"clock#4ndr0666L",
+	"hyprland/workspaces#rw",
+	"clock#4ndr0666R",
+	"group/notify",
+	"memory#3lg",
+	"disk#3lg"
+	],
+
+"modules-right": [
+	"tray",
+	"network#4ndr0666",
+	"custom/transmission",
+	"custom/separator#blank",
+	"custom/separator#blank",
+	"pulseaudio",
+	"idle_inhibitor",
+	"custom/power#4ndr0666"
+	],
+
+// === 3LG MODULE OVERRIDES ===
+"memory#3lg": {
+  "interval": 10,
+  "justify": "center",
+  "format": "<span size='8500' weight='bold' foreground='#C7D1D5'>{used:0.1f}G</span>\n<span size='5800' weight='bold' letter_spacing='1536' foreground='#15FFFF'>MEM</span>",
+  "format-alt": "<span size='8500' weight='bold' foreground='#C7D1D5'>{percentage}%</span>\n<span size='5800' weight='bold' letter_spacing='1536' foreground='#15FFFF'>MEM</span>",
+  "format-alt-click": "click",
+  "tooltip": true,
+  "tooltip-format": "{used:0.1f}GB/{total:0.1f}G ({percentage}%)",
+  "on-click-right": "$HOME/.config/hypr/scripts/WaybarScripts.sh --btop"
+},
+"disk#3lg": {
+  "interval": 30,
+  "path": "/",
+  "justify": "center",
+  "format": "<span size='8500' weight='bold' foreground='#C7D1D5'>{percentage_used}%</span>\n<span size='5800' weight='bold' letter_spacing='1024' foreground='#15FFFF'>DISK</span>",
+  "tooltip": true,
+  "tooltip-format": "{used} used out of {total} on {path} ({percentage_used}%)\nRight Click: Bashmount",
+  "on-click-right": "$HOME/.config/hypr/UserScripts/bashMountScript.sh"
+},
+"hyprland/window#3lg": {
+  "format": "{}",
+  "max-length": 40,
+  "separate-outputs": true,
+  "offscreen-css": true,
+  "offscreen-css-text": "(inactive)",
+  "rewrite": {
+    "(.*) — Mozilla Firefox": "$1",
+    "(.*) - fish": "> $1",
+    "(.*) - zsh": "> $1"
+  }
+}
+}

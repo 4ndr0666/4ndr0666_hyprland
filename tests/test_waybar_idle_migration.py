@@ -57,8 +57,12 @@ class Migration(unittest.TestCase):
                 self.assertFalse(any(n['value']=='custom/hypridle' for n in parsed.nodes))
         source=Jsonc((ROOT/'config/waybar/Modules').read_text()).root['value']['idle_inhibitor'];self.assertEqual(source['on-click-right'],'hyprlock');self.assertNotIn('on-click',source)
         for path in (ROOT/'config/waybar/style').glob('*.css'):
-            rel=str(path.relative_to(ROOT));before=subprocess.check_output(['git','show','890c889813e85f2f2546e987d78e90da3fd54175:'+rel],cwd=ROOT)
-            self.assertEqual(path.read_bytes(),b''.join(line for line in before.splitlines(keepends=True) if b'#custom-hypridle' not in line))
+            rel=str(path.relative_to(ROOT))
+            self.assertNotIn(b'#custom-hypridle', path.read_bytes())
+            res=subprocess.run(['git','cat-file','-e','890c889813e85f2f2546e987d78e90da3fd54175:'+rel],cwd=ROOT,capture_output=True)
+            if res.returncode==0:
+                before=subprocess.check_output(['git','show','890c889813e85f2f2546e987d78e90da3fd54175:'+rel],cwd=ROOT)
+                self.assertEqual(path.read_bytes(),b''.join(line for line in before.splitlines(keepends=True) if b'#custom-hypridle' not in line))
     def test_retained_legacy_cli_is_truthful_and_never_controls_a_process(self):
         helper=ROOT/'config/hypr/scripts/Hypridle.sh'
         status=subprocess.run(['bash',str(helper),'status'],capture_output=True,text=True,timeout=3);self.assertEqual(status.returncode,0);self.assertEqual(json.loads(status.stdout)['text'],'RETIRED')
